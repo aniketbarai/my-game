@@ -79,14 +79,16 @@ const T = global.__T;
 
 const frame = (n) => { for (let i = 0; i < n; i++) { now += 16; for (;;) { const i2 = timerQueue.findIndex(x => x.at <= now); if (i2 < 0) break; timerQueue.splice(i2, 1)[0].fn(); } rafCb(now); } };
 const { Game } = T;
-T.startMatch(); frame(140);
+T.startMatch(); frame(120); frame(20);
 const p = Game.player, e = Game.enemy;
-Game.ai.d.aggro = 0; Game.ai.d.react = 99;
-console.log('mode', Game.mode, 'p.state', p.state, 'canAct', p.canAct(), 'cd', p.attackCd.toFixed(2), 'stam', p.stamina.toFixed(0), 'exhaust', p.exhaustT, 'stagger', p.staggerT);
-p.state = 'idle'; p.stateT = 0; p.x = e.x - 0.9;
-global.__key('keydown', 'j');
-console.log('after key: attackQueued?', );
-for (let i = 0; i < 10; i++) {
-  frame(1);
-  console.log(i, 'state=' + p.state, 'atk=' + (p.atk && p.atk.key), 't=' + p.stateT.toFixed(2), 'arc=' + p.rig.arc.material.opacity.toFixed(2), 'shRz=' + p.rig.shR.rotation.z.toFixed(2), 'hp(e)=' + e.hp.toFixed(0));
+const a = Game.ai;
+a.d.aggro = 0; a.d.react = 99; a.d.blockChance = 0; a.d.parryChance = 0; a.d.dodgeChance = 0; a.d.punishChance = 0;
+a.plan = 'approach'; a.think = 99; a.defendPlan = null; a.seenAtk = null;
+p.reset(-0.55, 1); e.reset(0.55, -1); e.hp = 100; p.stamina = 100; p.state = 'idle'; p.attackCd = 0;
+console.log('start', p.startAttack('heavy'), 'atk=', p.atk && p.atk.key, 'stamina', p.stamina);
+for (let i = 0; i < 30; i++) {
+  frame(1); e.attackCd = 999; p.x = -0.55; e.x = 0.55;
+  const tw = new THREE.Vector3(); p.rig.swordTip.getWorldPosition(tw);
+  console.log(i, 't=' + p.stateT.toFixed(2), 'tip=(' + tw.x.toFixed(2) + ',' + tw.y.toFixed(2) + ')',
+    'shRz=' + p.rig.shR.rotation.z.toFixed(2), 'blade=' + p.bladeCheck(e), 'hasHit=' + p.hasHit, 'hp=' + e.hp.toFixed(0));
 }

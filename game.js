@@ -973,8 +973,9 @@ const ATTACKS = {
 for (const k in ATTACKS) {
   const a = ATTACKS[k];
   a.end = a.wind + a.cut + a.rec;
-  // contact can happen from the start of the cut until the blade stops moving
-  a.hit = [a.wind * 0.85, a.wind + a.cut + 0.09];
+  // the blade is a real swept volume: it can connect from the start of the
+  // wind-up release all the way through the follow-through, but only once
+  a.hit = [a.wind * 0.8, a.end];
   if (!a.height) a.height = 'mid';
 }
 
@@ -1115,7 +1116,7 @@ class Fighter {
     const a = _sv.a.set(opp.x, 0.58, 0), b = _sv.b.set(opp.x, 1.70, 0);
     const dBlade = segSegDist(this.curHilt, this.curTip, a, b);
     const dSweep = segSegDist(this.prevTip, this.curTip, a, b);
-    return Math.min(dBlade, dSweep) <= 0.34;
+    return Math.min(dBlade, dSweep) <= 0.38;   // blade + body radius
   }
 
   takeHit(dmg, attacker, atk) {
@@ -1297,39 +1298,160 @@ class Fighter {
   }
 }
 
-/* ================= AI ================= */
+/* ================= AI =================
+   The ronin watches: it reads the height of your last cut, how often you swing
+   and what you leave open, then answers with the counter it thinks will land.
+   Every answer goes through a reaction delay, so it can be beaten. */
 const DIFFS = {
-  easy:   { react: 0.55, aggro: 0.35, blockChance: 0.25, dashChance: 0.08, name: 'RONIN' },
-  normal: { react: 0.38, aggro: 0.55, blockChance: 0.45, dashChance: 0.16, name: 'RONIN' },
-  hard:   { react: 0.22, aggro: 0.75, blockChance: 0.65, dashChance: 0.28, name: 'SHOGUN' }
+  easy:   { react: 0.55, aggro: 0.46, blockChance: 0.22, parryChance: 0.02, dodgeChance: 0.06,
+            punishChance: 0.18, spacing: 1.48, mistake: 0.55, name: 'RONIN' },
+  normal: { react: 0.30, aggro: 0.56, blockChance: 0.55, parryChance: 0.16, dodgeChance: 0.20,
+            punishChance: 0.55, spacing: 1.18, mistake: 0.15, name: 'RONIN' },
+  hard:   { react: 0.16, aggro: 0.58, blockChance: 0.80, parryChance: 0.34, dodgeChance: 0.36,
+            punishChance: 0.90, spacing: 1.06, mistake: 0.03, name: 'SHOGUN' }
 };
 class AI {
-  constructor(fighter, diff) { this.f = fighter; this.d = DIFFS[diff]; this.think = 0; this.plan = 'approach'; }
+  constructor(fighter, diff) {
+    this.f = fighter; this.diff = diff || 'normal';
+    this.d = Object.assign({}, DIFFS[this.diff]);   // per-instance, tuning never leaks
+    this.think = 0; this.plan = 'approach';
+    this.seenAtk = null; this.reactT = 0; this.punishT = 0; this.blockT = 0;
+    this.guard = 'high'; this.defendPlan = null;
+    this.heights = { high: 0, mid: 0, low: 0 };   // what the player actually throws
+    this.oppAttackCount = 0; this.aggroT = 0;
+    this.stats = { attacks: 0, blocks: 0, parries: 0, dodges: 0, punishes: 0 };
+    this.dummy = false;          // training mode: no attacks, no guard
+  }
+  /* stance held while waiting: reads the player's habits, not the future */
+  guardStance() {
+    return this.heights.low > this.heights.high ? 'low' : 'high';
+  }
+  /* guard height chosen against a cut that has already started — the AI has to
+     read it, so weak opponents guess wrong far more often */
+  guardFor(atk) {
+    const h = atk && atk.height ? atk.height : 'mid';
+    if (Math.random() < this.d.mistake * 1.8) return this.guardStance() === 'low' ? 'high' : 'low';
+    if (h === 'high') return 'high';
+    if (h === 'low') return 'low';
+    return this.guardStance();
+  }
+  pickDefence(oppAtk, dist) {
+    const d = this.d, f = this.f;
+    if (f.stamina < 22) return Math.random() < 0.6 ? 'retreat' : null;
+    const h = oppAtk && oppAtk.height ? oppAtk.height : 'mid';
+    const guardRight = (h === 'mid') || (h === 'high' ? this.guardFor(oppAtk) === 'high' : this.guardFor(oppAtk) === 'low');
+    const heavy = oppAtk && oppAtk.guardBreak;
+    // a guard that does not match gets you hit, so dodge instead
+    if (!guardRight && Math.random() < d.dodgeChance + 0.3) return 'dodge';
+    if (heavy && Math.random() < d.dodgeChance + 0.15) return 'dodge';
+    // weighted choice so each difficulty really has its own character
+    const pParry = d.parryChance;
+    const pDodge = d.dodgeChance * (heavy ? 1.4 : 1);
+    const pBlock = d.blockChance * (guardRight ? 1 : 0.2);
+    const total = pParry + pDodge + pBlock;
+    const roll = Math.random();
+    if (roll > total) return Math.random() < 0.45 ? 'retreat' : null;   // froze up
+    if (roll < pParry) return 'parry';
+    if (roll < pParry + pDodge) return 'dodge';
+    return 'block';
+  }
+  chooseAttack(dist) {
+    const f = this.f, d = this.d;
+    const tired = Game.player && Game.player.stamina < 30;
+    const r = Math.random();
+    if (tired && f.stamina > 26 && r < 0.45) return 'heavy';          // punish stamina
+    if (dist < 1.05 && r < 0.22) return 'low';                        // sweep up close
+    if (dist > 1.15 && dist < 1.6 && r < 0.3 && f.stamina > 20) return 'overhead';
+    if (r < 0.16 && f.stamina > 28) return 'heavy';
+    return 'light';
+  }
   update(dt, opp) {
-    const f = this.f; if (f.dead || !Game.fighting) { f.setBlock(false); f.vx = 0; return; }
-    this.think -= dt;
+    const f = this.f, d = this.d;
+    if (f.dead || !Game.fighting) { f.setBlock(false); f.vx = 0; return; }
+    if (this.dummy || Game.training) {          // training dummy: holds ground, no guard
+      f.setBlock(false); f.vx = 0;
+      if (f.state === 'walk') f.state = 'idle';
+      return;
+    }
     const dist = Math.abs(opp.x - f.x);
-    const oppAttacking = opp.state === 'attack' || opp.state === 'dash';
-    if (this.think <= 0) {
-      this.think = this.d.react * rand(0.7, 1.3);
-      if (oppAttacking && dist < 2.4 && Math.random() < this.d.blockChance) { this.plan = 'block'; this.think = rand(0.25, 0.5); }
-      else if (dist > 1.6) this.plan = Math.random() < this.d.dashChance && f.stamina > 35 ? 'dash' : 'approach';
-      else if (dist < 0.9 && Math.random() < 0.3) this.plan = 'retreat';
-      else this.plan = Math.random() < this.d.aggro ? 'attack' : (Math.random() < 0.5 ? 'approach' : 'retreat');
-      if (Math.random() < 0.06 && f.onGround) f.jump();
+    const oppAtk = (opp.state === 'attack') ? opp.atk : null;
+
+    /* ---- observe ---- */
+    if (oppAtk && oppAtk !== this.seenAtk) {
+      this.seenAtk = oppAtk;
+      this.heights[oppAtk.height || 'mid'] += 1;
+      this.oppAttackCount++; this.aggroT = 1.6;
+      this.reactT = d.react * rand(0.7, 1.35);          // never instant
+      this.defendPlan = Math.random() < d.mistake ? null : this.pickDefence(oppAtk, dist);
     }
-    f.setBlock(this.plan === 'block' && f.stamina > 6);
-    if (this.plan === 'block') { f.vx = 0; return; }
-    if (this.plan === 'attack' && dist < 1.25) { f.vx = 0; f.startAttack(); this.plan = 'approach'; }
-    else if (this.plan === 'dash' && dist > 1.4 && dist < 5.5) { f.startDash(); this.plan = 'approach'; }
-    else if (this.plan === 'retreat') { f.vx = (f.x > opp.x ? 1 : -1) * 2.2; if (dist > 2.8) this.plan = 'approach'; }
-    else {
+    if (!oppAtk && this.seenAtk) {                        // swing ended: recovery
+      this.seenAtk = null;
+      this.punishT = Math.max(0.4, opp.stateT ? 0.55 : 0.45);
+    }
+    this.reactT = Math.max(0, this.reactT - dt);
+    this.punishT = Math.max(0, this.punishT - dt);
+    this.blockT = Math.max(0, this.blockT - dt);
+    this.aggroT = Math.max(0, this.aggroT - dt);
+    this.think -= dt;
+
+    /* ---- answer the swing ---- */
+    if (this.defendPlan && this.reactT <= 0 && dist < 2.2) {
+      const plan = this.defendPlan; this.defendPlan = null;
+      if (plan === 'parry') { f.setBlock(true, this.guardFor(oppAtk)); this.blockT = 0.14; this.stats.parries++; }
+      else if (plan === 'block') { f.setBlock(true, this.guardFor(oppAtk)); this.blockT = 0.42; this.stats.blocks++; }
+      else if (plan === 'dodge') { if (f.startDodge()) this.stats.dodges++; }
+      else if (plan === 'retreat') { f.vx = (f.x > opp.x ? 1 : -1) * 3.2; }
+    }
+
+    /* ---- guard lifecycle: hold it while committed, drop it after ---- */
+    if (this.blockT > 0 && f.blocking) { f.vx = 0; return; }
+    if (f.blocking && this.blockT <= 0) f.setBlock(false);
+
+    /* ---- decide ---- */
+    // never start a swing while a threat still needs an answer
+    const answering = (this.defendPlan !== null) || (oppAtk && this.reactT > 0 && dist < 1.9);
+    if (this.think <= 0 && !answering) {
+      this.think = d.react * rand(0.9, 1.7) + 0.05;
+      const punish = this.punishT > 0 && dist < 1.5;
+      const spam = this.oppAttackCount > 4 && this.aggroT > 0;   // player mashing
+      if (punish && Math.random() < d.punishChance) this.plan = 'punish';
+      else if (f.stamina < 20) this.plan = dist > 1.1 ? 'spacing' : 'retreat';
+      else if (dist > d.spacing + 0.6) this.plan = (Math.random() < 0.32 && f.dashCd <= 0 && f.stamina > 34) ? 'dash' : 'approach';
+      else if (dist < 0.78) this.plan = Math.random() < 0.55 ? 'attack' : 'spacing';
+      else this.plan = Math.random() < (spam ? d.aggro * 0.5 : d.aggro) ? 'attack' : (Math.random() < 0.5 ? 'spacing' : 'approach');
+    }
+
+    /* ---- act ---- */
+    const canAttack = f.canAct() && f.attackCd <= 0 && !answering;
+    if (this.plan === 'punish') {
+      if (dist < 1.5 && canAttack && f.stamina > 16) {
+        const kind = (f.stamina > 26 && Math.random() < 0.6) ? 'heavy' : 'light';
+        if (f.startAttack(kind)) { this.stats.attacks++; this.stats.punishes++; this.plan = 'spacing'; }
+      } else if (dist >= 1.5) { f.vx = (opp.x > f.x ? 1 : -1) * 3.4; }
+    } else if (this.plan === 'attack') {
+      if (dist < 1.4 && canAttack) {
+        if (f.startAttack(this.chooseAttack(dist))) { this.stats.attacks++; this.plan = 'spacing'; }
+      } else if (dist < 2.0) f.vx = (opp.x > f.x ? 1 : -1) * 2.6;
+      else this.plan = 'approach';
+    } else if (this.plan === 'dash') {
+      if (dist > 1.3 && dist < 5.5 && f.dashCd <= 0) { f.startDash(); this.stats.attacks++; this.plan = 'spacing'; }
+      else this.plan = 'approach';
+    } else if (this.plan === 'approach') {
       const dir = opp.x > f.x ? 1 : -1;
-      f.vx = dir * (dist > 1.1 ? 3.0 : 1.4);
-      if (dist < 1.2 && Math.random() < this.d.aggro * 0.5) { f.vx = 0; f.startAttack(); }
+      f.vx = dir * (dist > d.spacing ? 3.2 : 1.5);
+      if (dist < d.spacing + 0.15) this.plan = 'spacing';
+    } else if (this.plan === 'retreat') {
+      f.vx = (f.x > opp.x ? 1 : -1) * 2.6;
+      if (dist > 2.6) this.plan = 'approach';
+    } else { /* spacing: hold the distance behind a guard, look for an opening */
+      const dir = opp.x > f.x ? 1 : -1;
+      const err = dist - d.spacing;
+      if (dist < 1.75 && f.state !== 'block' && f.stamina > 14) { f.setBlock(true, this.guardStance()); this.blockT = 0.2; }
+      else f.vx = Math.abs(err) > 0.25 ? dir * clamp(err * 3, -2.6, 2.6) : 0;
+      if (f.blocking) f.vx = 0;
     }
-    if (f.state === 'idle' && Math.abs(f.vx) > 0) f.state = 'walk';
-    else if (f.state === 'walk' && Math.abs(f.vx) === 0) f.state = 'idle';
+    if (f.state === 'idle' && Math.abs(f.vx) > 0.05) f.state = 'walk';
+    else if (f.state === 'walk' && Math.abs(f.vx) <= 0.05) f.state = 'idle';
   }
 }
 
@@ -1564,58 +1686,58 @@ const SWING_NEUTRAL = {
   hipY: 0.95, hipTwist: 0, torX: 0.03, torY: 0, torZ: 0, headX: 0, headY: 0,
   shRx: 0.06, shRz: 1.02, elRz: 0.55, shLx: 0.02, shLz: 0.66, elLz: 0.95,
   legRz: 0.1, legLz: -0.08, kneeRz: -0.16, kneeLz: -0.12, legRx: 0.05, legLx: -0.05,
-  swordSpin: 0, skirtX: 0
+  swordSpin: 0, wrist: 0, skirtX: 0
 };
 const SWING_POSES = {
   light: {
-    wind: { shRz: -2.2, shRx: -0.42, elRz: 1.05, shLz: 0.42, elLz: 1.3, hipTwist: -0.38,
+    wind: { shRz: -2.2, shRx: -0.42, elRz: 1.05, shLz: 0.42, elLz: 1.3, hipTwist: -0.38, wrist: -0.15,
             torY: -0.85, torZ: -0.1, torX: -0.08, hipY: 0.9, legRz: 0.34, legLz: -0.3,
             kneeRz: -0.36, kneeLz: -0.3, headY: 0.14, headX: 0.02 },
-    cut:  { shRz: 1.28, shRx: 0.5, elRz: 0.05, shLz: 0.95, elLz: 0.45, hipTwist: 0.5,
+    cut:  { shRz: 1.34, shRx: 0.16, elRz: 0.02, wrist: -0.55, shLz: 0.95, elLz: 0.45, hipTwist: 0.5,
             torY: 0.95, torZ: 0.2, torX: 0.16, hipY: 0.87, legRz: 0.5, legLz: -0.44,
             kneeRz: -0.2, kneeLz: -0.14, headY: 0.02, headX: 0.08, swordSpin: -0.35 },
     arcFrom: 1.45, arcTo: -1.25
   },
   light2: {
-    wind: { shRz: -1.62, shRx: 0.6, elRz: 1.2, shLz: 0.5, elLz: 1.2, hipTwist: 0.34,
+    wind: { shRz: -1.62, shRx: 0.6, elRz: 1.2, shLz: 0.5, elLz: 1.2, hipTwist: 0.34, wrist: -0.2,
             torY: 0.7, torZ: 0.12, torX: -0.06, hipY: 0.91, legRz: -0.05, legLz: 0.25,
             kneeRz: -0.3, kneeLz: -0.3, headY: -0.12 },
-    cut:  { shRz: 1.15, shRx: -0.35, elRz: 0.15, shLz: 0.8, elLz: 0.5, hipTwist: -0.45,
+    cut:  { shRz: 1.3, shRx: -0.1, elRz: 0.08, wrist: -0.55, shLz: 0.8, elLz: 0.5, hipTwist: -0.45,
             torY: -0.9, torZ: -0.16, torX: 0.14, hipY: 0.88, legRz: 0.3, legLz: -0.35,
             kneeRz: -0.2, kneeLz: -0.2, headY: 0.1, swordSpin: 0.3 },
     arcFrom: -1.4, arcTo: 1.3
   },
   light3: {
-    wind: { shRz: -2.45, shRx: -0.2, elRz: 0.85, shLz: 0.4, elLz: 1.25, hipTwist: -0.28,
+    wind: { shRz: -2.45, shRx: -0.2, elRz: 0.85, shLz: 0.4, elLz: 1.25, hipTwist: -0.28, wrist: -0.1,
             torY: -0.55, torX: -0.14, hipY: 0.93, legRz: 0.2, legLz: -0.24, kneeRz: -0.3,
             kneeLz: -0.26, headX: -0.06 },
-    cut:  { shRz: 1.05, shRx: 0.85, elRz: 0.0, shLz: 0.9, elLz: 0.4, hipTwist: 0.55,
+    cut:  { shRz: 1.12, shRx: 0.3, elRz: 0.0, wrist: -0.5, shLz: 0.9, elLz: 0.4, hipTwist: 0.55,
             torY: 0.75, torX: 0.3, hipY: 0.82, legRz: 0.62, legLz: -0.5, kneeRz: -0.45,
             kneeLz: -0.3, headX: 0.16, swordSpin: -0.5, skirtX: 0.1 },
     arcFrom: 1.2, arcTo: -1.5
   },
   heavy: {
-    wind: { shRz: -2.6, shRx: -0.6, elRz: 1.35, shLz: 0.3, elLz: 1.45, hipTwist: -0.55,
+    wind: { shRz: -2.6, shRx: -0.6, elRz: 1.35, shLz: 0.3, elLz: 1.45, hipTwist: -0.55, wrist: -0.25,
             torY: -1.05, torZ: -0.18, torX: -0.16, hipY: 0.87, legRz: 0.3, legLz: -0.36,
             kneeRz: -0.45, kneeLz: -0.4, headY: 0.2, headX: -0.05 },
-    cut:  { shRz: 1.45, shRx: 0.62, elRz: -0.05, shLz: 1.0, elLz: 0.4, hipTwist: 0.72,
+    cut:  { shRz: 1.42, shRx: 0.2, elRz: -0.02, wrist: -0.6, shLz: 1.0, elLz: 0.4, hipTwist: 0.72,
             torY: 1.15, torZ: 0.28, torX: 0.28, hipY: 0.8, legRz: 0.66, legLz: -0.6,
             kneeRz: -0.55, kneeLz: -0.35, headY: 0.0, headX: 0.2, swordSpin: -0.6, skirtX: 0.16 },
     arcFrom: 1.5, arcTo: -1.45
   },
   overhead: {
-    wind: { shRz: -2.9, shRx: 0.0, elRz: 0.5, shLz: -2.6, elLz: 0.5, hipTwist: -0.2,
+    wind: { shRz: -2.9, shRx: 0.0, elRz: 0.5, shLz: -2.6, elLz: 0.5, hipTwist: -0.2, wrist: -0.05,
             torY: -0.3, torX: -0.2, hipY: 0.96, headX: -0.12, legRz: 0.16, legLz: -0.14 },
-    cut:  { shRz: 1.55, shRx: 0.55, elRz: 0.0, shLz: -0.4, elLz: 0.8, hipTwist: 0.35,
+    cut:  { shRz: 1.55, shRx: 0.55, elRz: 0.0, wrist: -0.45, shLz: -0.4, elLz: 0.8, hipTwist: 0.35,
             torY: 0.5, torX: 0.34, hipY: 0.84, legRz: 0.5, legLz: -0.45, kneeRz: -0.5,
             kneeLz: -0.3, headX: 0.22, swordSpin: -0.2 },
     arcFrom: 0.2, arcTo: -1.7
   },
   low: {
-    wind: { shRz: -1.2, shRx: 0.3, elRz: 1.0, shLz: 0.4, elLz: 1.2, hipTwist: -0.3,
+    wind: { shRz: -1.2, shRx: 0.3, elRz: 1.0, shLz: 0.4, elLz: 1.2, hipTwist: -0.3, wrist: -0.15,
             torY: -0.5, torX: -0.12, hipY: 0.72, legRz: 0.75, legLz: -0.55,
             kneeRz: -1.0, kneeLz: -0.85, headX: 0.1 },
-    cut:  { shRz: 2.05, shRx: 0.34, elRz: 0.05, shLz: 0.9, elLz: 0.7, hipTwist: 0.5,
+    cut:  { shRz: 1.72, shRx: 0.12, elRz: 0.05, wrist: -0.5, shLz: 0.9, elLz: 0.7, hipTwist: 0.5,
             torY: 0.9, torX: 0.3, hipY: 0.66, legRz: 0.85, legLz: -0.6, kneeRz: -1.15,
             kneeLz: -0.9, headX: 0.2, swordSpin: 0.2 },
     arcFrom: 1.9, arcTo: 1.1
@@ -1623,7 +1745,7 @@ const SWING_POSES = {
   dash: {
     wind: { shRz: 0.3, shRx: 0.15, elRz: 0.9, shLz: 0.5, elLz: 1.1, hipTwist: 0.05,
             torY: 0.1, torX: 0.12, hipY: 0.9, legRz: 0.4, legLz: -0.3, kneeRz: -0.25, kneeLz: -0.3 },
-    cut:  { shRz: 0.62, shRx: 0.22, elRz: -0.08, shLx: 0.1, hipTwist: 0.22, torY: 0.4,
+    cut:  { shRz: 0.62, shRx: 0.22, elRz: -0.08, wrist: -0.45, shLx: 0.1, hipTwist: 0.22, torY: 0.4,
             torX: 0.22, torZ: -0.12, hipY: 0.87, legRz: 0.72, legLz: -0.55, kneeRz: -0.4,
             kneeLz: -0.62, legRx: 0.1, legLx: -0.06, headX: 0.08, headY: 0.04, skirtX: 0.16 },
     arcFrom: 0.9, arcTo: 0.1
@@ -1676,7 +1798,7 @@ function poseFighter(f, t, dt) {
       shLx = 0.02, shLz = 0.66, elLz = 0.95,
       legRz = 0.1, legLz = -0.08, kneeRz = -0.16, kneeLz = -0.12,
       legRx = 0.05, legLx = -0.05,
-      fallZ = 0, arc = 0, arcRot = 1.1, swordSpin = 0, skirtX = 0;
+      fallZ = 0, arc = 0, arcRot = 1.1, swordSpin = 0, skirtX = 0, wristZ = SWING_NEUTRAL.wrist;
 
   const easeOut = q => 1 - Math.pow(1 - q, 3);
   const easeIn = q => q * q * q;
@@ -1725,7 +1847,7 @@ function poseFighter(f, t, dt) {
     shLx = ch.shLx; shLz = ch.shLz; elLz = ch.elLz;
     legRz = ch.legRz; legLz = ch.legLz; kneeRz = ch.kneeRz; kneeLz = ch.kneeLz;
     legRx = ch.legRx; legLx = ch.legLx;
-    swordSpin = ch.swordSpin; skirtX = ch.skirtX;
+    swordSpin = ch.swordSpin; skirtX = ch.skirtX; wristZ = ch.wrist;
     const cq = seg(at, wEnd, cEnd);
     arc = (at > wEnd && at < cEnd) ? Math.sin(Math.PI * cq) * 0.95 : 0;
     arcRot = lerp(P.arcFrom === undefined ? 1.45 : P.arcFrom,
@@ -1812,7 +1934,7 @@ function poseFighter(f, t, dt) {
   r.head.rotation.x = lerp(r.head.rotation.x, headX, k);
   r.head.rotation.y = lerp(r.head.rotation.y, headY, k);
 
-  const kAtk = f.state === 'attack' ? Math.min(1, dt * 34) : k;   // a cut is fast, no lag
+  const kAtk = f.state === 'attack' ? Math.min(1, dt * 62) : k;   // a cut is fast: the arm must arrive inside the cut
   r.shR.rotation.z = lerp(r.shR.rotation.z, shRz, kAtk);
   r.shR.rotation.x = lerp(r.shR.rotation.x, shRx, kAtk);
   r.elR.rotation.z = lerp(r.elR.rotation.z, elRz, kAtk);
@@ -1856,6 +1978,7 @@ function poseFighter(f, t, dt) {
 
   r.skirt.rotation.x = lerp(r.skirt.rotation.x, skirtX, Math.min(1, dt * 9));
   r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
+  r.sword.rotation.z = lerp(r.sword.rotation.z, wristZ, f.state === 'attack' ? kAtk : Math.min(1, dt * 20));
 
   r.fall.rotation.z = f.state === 'ko' ? fallZ : lerp(r.fall.rotation.z, fallZ, k);
 

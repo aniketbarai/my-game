@@ -71,7 +71,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI };';
 eval(src);
 const T = global.__T;
 
@@ -167,7 +167,11 @@ check('fighters stay framed during the fight',
   'height=' + (screenFraction(T.Game.player.rig.group) * 100).toFixed(0) + '% of screen');
 
 /* combat */
-T.Game.ai.d.aggro = 0; T.Game.ai.d.react = 99; T.Game.ai.d.blockChance = 0; T.Game.ai.plan = 'approach';
+(function makePassive() {
+  const a = T.Game.ai;
+  a.dummy = true;                       // the same switch training mode uses
+  a.plan = 'approach'; a.think = 99; a.defendPlan = null; a.seenAtk = null;
+})();
 T.Game.player.state = 'idle'; T.Game.player.stateT = 0;
 T.Game.enemy.state = 'idle'; T.Game.enemy.stateT = 0; T.Game.enemy.attackCd = 9; T.Game.enemy.dashCd = 9;
 T.Game.player.x = T.Game.enemy.x - 0.9;
@@ -295,6 +299,59 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   for (let i = 0; i < 20; i++) { frame(1); e.attackCd = 999; if (p.rig.trail.mesh.visible) trailOn = true;
     maxDraw = Math.max(maxDraw, p.rig.trail.geo.drawRange.count); }
   check('blade leaves a sweeping trail ribbon', trailOn && maxDraw > 0, 'maxIndexCount=' + maxDraw);
+}
+
+/* ---------------- 3c. enemy AI ---------------- */
+{
+  const p = T.Game.player, e = T.Game.enemy;
+  const AI = T.AI, DIFFS = T.DIFFS;
+
+  // the difficulty ladder has to actually get harder
+  const ladder = ['easy', 'normal', 'hard'].map(k => DIFFS[k]);
+  check('difficulty ladder scales reaction, defence and punishing',
+    ladder[0].react > ladder[1].react && ladder[1].react > ladder[2].react &&
+    ladder[0].blockChance < ladder[2].blockChance &&
+    ladder[0].punishChance < ladder[2].punishChance,
+    'react ' + ladder.map(d => d.react).join('/'));
+
+  // a hard AI parries far more often than an easy one, given the same 400 reads
+  function defenceMix(diff) {
+    const ai = new AI(e, diff);
+    const tally = { parry: 0, block: 0, dodge: 0, retreat: 0, none: 0 };
+    for (let i = 0; i < 400; i++) {
+      const r = ai.pickDefence(T.ATTACKS.light1, 1.1);
+      tally[r || 'none']++;
+    }
+    return tally;
+  }
+  const easyMix = defenceMix('easy'), hardMix = defenceMix('hard');
+  check('hard AI defends more than easy AI',
+    (hardMix.parry + hardMix.block) > (easyMix.parry + easyMix.block),
+    'hard=' + (hardMix.parry + hardMix.block) + ' easy=' + (easyMix.parry + easyMix.block) + ' /400');
+  check('hard AI parries, easy AI rarely does', hardMix.parry > easyMix.parry * 3,
+    'hard=' + hardMix.parry + ' easy=' + easyMix.parry);
+  check('the AI also dodges', hardMix.dodge > 0, 'dodges=' + hardMix.dodge);
+
+  // the AI reads which height the player favours
+  const ai = new AI(e, 'normal');
+  for (let i = 0; i < 8; i++) { ai.seenAtk = i ? T.ATTACKS.low : null; ai.update(0.016, p); }
+  ai.heights.low = 9; ai.heights.high = 1;
+  check('AI adapts its stance to the player habits', ai.guardStance() === 'low', 'stance=' + ai.guardStance());
+
+  // it punishes a whiffed swing: reacts to a swing ending with an attack
+  T.Game.mode = 'fight'; T.Game.fighting = true;
+  p.reset(-0.9, 1); e.reset(0, -1);
+  const ai2 = T.Game.ai = new AI(e, 'hard');
+  ai2.plan = 'approach'; ai2.think = 0;
+  p.state = 'attack'; p.atk = T.ATTACKS.light1; p.stateT = 0.05;
+  frame(2);
+  p.state = 'idle'; p.atk = null;                       // the swing whiffed
+  let punished = false;
+  for (let i = 0; i < 40; i++) {
+    frame(1);
+    if (e.state === 'attack') { punished = true; break; }
+  }
+  check('AI punishes a missed attack', punished, 'enemy=' + e.state);
 }
 
 /* ---------------- 4. KO + blood ---------------- */
