@@ -104,32 +104,34 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
    Fits the viewport at every size: no page scrolling, ever. */
 .overlay.home{
   overflow:hidden;                       /* never a scrollbar */
-  display:flex; align-items:center; justify-content:center;
-  padding:clamp(12px,3vw,44px);
+  display:flex; align-items:center; justify-content:flex-start;
+  padding:clamp(14px,3vw,48px);
   backdrop-filter:none;
   background:
-    radial-gradient(120% 90% at 22% 44%, rgba(190,18,60,.24) 0%, rgba(190,18,60,0) 56%),
-    linear-gradient(100deg, rgba(6,5,12,.96) 0%, rgba(6,5,12,.90) 34%, rgba(6,5,12,.62) 60%, rgba(6,5,12,.16) 84%, rgba(6,5,12,.04) 100%);
+    radial-gradient(90% 80% at 10% 48%, rgba(190,18,60,.22) 0%, rgba(190,18,60,0) 58%),
+    linear-gradient(100deg, rgba(6,5,12,.86) 0%, rgba(6,5,12,.72) 34%, rgba(6,5,12,.40) 64%, rgba(6,5,12,.10) 88%, rgba(6,5,12,.02) 100%);
 }
 .home-shell{
-  width:min(540px,100%);
+  width:min(640px,100%);
   max-height:100%;
   display:grid;
   grid-template-columns:minmax(0,1fr);
-  justify-items:center;
+  justify-items:start;
   align-content:center;
-  gap:clamp(9px,1.9vh,18px);
+  gap:clamp(11px,2.2vh,22px);
 }
-.home-brand{min-width:0; width:100%; text-align:center; position:relative;}
+.home-brand{min-width:0; width:100%; text-align:left; position:relative;}
+/* crest and title share one row */
+.home-brand-row{display:flex; align-items:center; gap:clamp(12px,2vw,24px); min-width:0;}
+.home-brand-text{min-width:0;}
 /* soft rose glow sitting behind the crest, so the mark reads as lit rather than pasted on */
 .home-brand::before{
-  content:""; position:absolute; left:50%; transform:translateX(-50%); top:-12%;
-  width:min(340px,74%); height:52%;
-  background:radial-gradient(circle at 50% 44%, rgba(244,63,94,.24), rgba(244,63,94,0) 68%);
-  filter:blur(22px); pointer-events:none;
+  content:""; position:absolute; left:-4%; top:-14%; width:min(300px,60%); height:64%;
+  background:radial-gradient(circle at 32% 46%, rgba(244,63,94,.26), rgba(244,63,94,0) 68%);
+  filter:blur(26px); pointer-events:none;
 }
 .home-eyebrow{
-  display:flex; align-items:center; justify-content:center; gap:9px; margin:0 0 clamp(4px,0.9vh,8px);
+  display:flex; align-items:center; justify-content:flex-start; gap:9px; margin:0 0 clamp(3px,0.7vh,6px);
   font-family:'Rajdhani',system-ui,sans-serif; font-weight:600;
   font-size:clamp(9px,0.82vw,11px); letter-spacing:.34em; text-transform:uppercase;
   color:#f2a8b6;
@@ -140,37 +142,39 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 }
 .home-eyebrow-rule:last-child{background:linear-gradient(90deg, rgba(244,63,94,.85), rgba(244,63,94,0));}
 .home-tagline{
-  margin:clamp(7px,1.5vh,13px) 0 0;
+  margin:clamp(5px,1vh,10px) 0 0;
   font-family:'Rajdhani',system-ui,sans-serif; font-weight:600;
-  font-size:clamp(15px,1.5vw,21px); line-height:1.22; letter-spacing:.015em;
-  color:#f8fafc; text-wrap:balance;
+  font-size:clamp(14px,1.4vw,19px); line-height:1.22; letter-spacing:.015em;
+  color:#f8fafc; text-shadow:0 2px 10px rgba(0,0,0,.6);
 }
 .home-tagline em{font-style:normal; color:#f43f5e;}
 .home-logo{
   display:block;
-  width:clamp(78px,13.5vh,124px); height:auto; margin:0 auto clamp(5px,1.1vh,11px);
-  filter:drop-shadow(0 14px 34px rgba(185,28,28,.42));
+  width:clamp(66px,10.5vh,116px); height:auto; margin:0;
+  flex:0 0 auto;
+  filter:drop-shadow(0 16px 38px rgba(185,28,28,.45));
   pointer-events:none; user-select:none;
 }
 .home-title{
   font-family:'Orbitron',sans-serif; font-weight:900;
-  font-size:clamp(25px,3.3vw,44px); line-height:1; margin:0;
+  font-size:clamp(29px,4.3vw,56px); line-height:1; margin:0;
   letter-spacing:.012em; white-space:nowrap;
-  text-shadow:0 6px 28px rgba(0,0,0,.6);
+  text-shadow:0 6px 30px rgba(0,0,0,.72);
 }
 .home-title em{font-style:normal; color:#f43f5e; text-shadow:0 0 26px rgba(244,63,94,.55);}
-.home-lede{color:#cbd5e1; font-size:clamp(12.5px,1.05vw,15px); margin:clamp(5px,1.1vh,11px) auto 0; max-width:36ch;}
+.home-lede{color:#cbd5e1; font-size:clamp(12.5px,1vw,14.5px); margin:clamp(6px,1.2vh,12px) 0 0; max-width:46ch; text-shadow:0 2px 8px rgba(0,0,0,.55);}
 .stats-line{font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:#8b97a8; margin:0; min-height:13px;}
 
 .home-panel{
-  position:relative; width:100%;
+  position:relative; width:min(480px,100%);
   display:flex; flex-direction:column; gap:clamp(9px,1.6vh,14px);
-  padding:clamp(12px,1.9vh,18px);
-  border-radius:18px;
-  border:1px solid rgba(255,255,255,.08);
-  background:linear-gradient(180deg, rgba(20,16,30,.86), rgba(8,7,14,.9));
-  box-shadow:0 30px 70px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
-  backdrop-filter:blur(10px);
+  padding:clamp(13px,2vh,20px);
+  border-radius:20px;
+  border:1px solid rgba(255,255,255,.16);
+  background:linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.035) 46%, rgba(255,255,255,.055));
+  box-shadow:0 26px 60px rgba(0,0,0,.5), 0 2px 0 rgba(255,255,255,.10) inset, 0 -1px 0 rgba(0,0,0,.35) inset;
+  -webkit-backdrop-filter:blur(20px) saturate(150%);
+  backdrop-filter:blur(20px) saturate(150%);
 }
 /* the three choices read as one block: a label column on the left, controls on the right */
 .home-choices{display:flex; flex-direction:column;}
@@ -245,7 +249,7 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 .home-summary b{color:#f1f5f9; font-weight:600;}
 
 .home-foot{
-  width:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:center;
+  width:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start;
   gap:4px clamp(12px,2vw,22px); padding-top:2px;
 }
 .home-credit{
@@ -350,24 +354,33 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 
 /* the card only appears when it cannot crowd the menu: a reserved gutter opens on the right */
 @media (min-width:1000px) and (min-height:580px){
-  .overlay.home{padding-right:320px;}
+  .home-shell{max-width:min(640px, calc(100% - 300px));}   /* keep clear of the corner card */
   .howto{display:block;}
+}
+/* very wide: give the column a generous inset instead of glueing it to the edge */
+@media (min-width:1200px){
+  .overlay.home{padding-left:clamp(48px,7vw,120px); padding-right:clamp(48px,7vw,120px);}
 }
 /* narrow: the column already stacks, so only the sizes and the scrim change */
 @media (max-width:880px){
-  .home-shell{gap:clamp(9px,2vh,18px); width:min(470px,100%);}
-  .home-tagline{max-width:28ch;}
+  .home-shell{gap:clamp(9px,2vh,18px); width:100%;}
+  .home-logo{width:clamp(58px,9vh,92px);}
+  .home-title{font-size:clamp(26px,6.4vw,46px);}
+  .home-brand-row{gap:10px;}
+  .home-tagline{max-width:30ch;}
+  .home-panel{width:100%;}
   .overlay.home{background:
-    radial-gradient(120% 70% at 50% 6%, rgba(190,18,60,.22) 0%, rgba(190,18,60,0) 62%),
-    linear-gradient(180deg, rgba(6,5,12,.52) 0%, rgba(6,5,12,.80) 46%, rgba(6,5,12,.95) 100%);}
+    radial-gradient(120% 70% at 22% 8%, rgba(190,18,60,.22) 0%, rgba(190,18,60,0) 62%),
+    linear-gradient(180deg, rgba(6,5,12,.62) 0%, rgba(6,5,12,.82) 46%, rgba(6,5,12,.95) 100%);}
 }
 /* short screens (landscape phones, small laptops): compress, never scroll */
 @media (max-height:620px){
   .home-shell{gap:8px;}
-  .home-logo{width:clamp(58px,11vh,96px); margin-bottom:3px;}
+  .home-logo{width:clamp(52px,9vh,84px);}
+  .home-brand-row{gap:10px;}
   .home-lede,.home-eyebrow,.home-summary,.home-credit{display:none;}
-  .home-title{font-size:clamp(21px,2.9vw,32px);}
-  .home-tagline{font-size:clamp(12.5px,1.5vw,16px); margin-top:4px;}
+  .home-title{font-size:clamp(22px,2.9vw,34px);}
+  .home-tagline{font-size:clamp(12.5px,1.5vw,16px); margin-top:3px;}
   .home-panel{padding:10px; gap:7px;}
   .home-row{padding:3px 0;}
   .home-row .diff-btn{min-height:30px; font-size:10px;}
@@ -378,9 +391,10 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 }
 /* last-resort squeeze: nothing is allowed to overflow the viewport */
 @media (max-height:430px){
-  .home-logo{width:50px; margin-bottom:2px;}
+  .home-logo{width:44px;}
+  .home-brand-row{gap:8px;}
   .home-title{font-size:19px;}
-  .home-tagline{font-size:12px; margin-top:3px;}
+  .home-tagline{font-size:12px; margin-top:2px;}
   .home-eyebrow,.home-summary,.home-credit,.stats-line,.home-foot{display:none;}
   .home-panel{gap:5px; padding:9px;}
   .home-row{padding:2px 0;}
@@ -391,6 +405,7 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 }
 /* tiny phones in portrait */
 @media (max-width:400px){
+  .home-title{font-size:clamp(22px,7.4vw,30px);}
   .home-row{flex-direction:column; align-items:stretch; gap:5px;}
   .home-row .diff-label{text-align:left;}
 }
