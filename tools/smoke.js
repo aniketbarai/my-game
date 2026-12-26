@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -1044,6 +1044,147 @@ check('both visible at maximum arena separation',
     txt.split('\n').forEach((line, i) => { if (cjk.test(line)) bad.push(f + ':' + (i + 1)); });
   }
   check('no japanese characters in the shipped files', bad.length === 0, bad.join(' ') || 'clean');
+}
+
+
+/* ---------------- 11. regressions from the code audit ----------------
+   Each check pins a bug that was found by reading the source; the tests run the
+   real update loop, so they fail again if the bug comes back. */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const p = T.Game.player, e = T.Game.enemy;
+
+  // --- prevTip must track the blade, not the spawn point ---
+  T.Game.mode = 'fight'; T.Game.fighting = true; T.Game.ai.dummy = true;
+  p.reset(-1.0, 1); e.reset(0.4, -1); p.stamina = 100; e.hp = e.maxHp;
+  p.startAttack('light1');
+  let worstLag = 0;
+  for (let i = 0; i < 18; i++) { frame(1); worstLag = Math.max(worstLag, p.prevTip.distanceTo(p.curTip)); }
+  check('prevTip tracks the blade frame to frame (not the spawn point)',
+    worstLag < 1.5, 'worst prevTip→curTip gap=' + worstLag.toFixed(2) + 'm');
+
+  // a cut that reaches the body still cuts, at every range including point blank
+  const reach = [];
+  for (const gap of [0.35, 0.7, 1.2]) {
+    p.reset(-gap / 2, 1); e.reset(gap / 2, -1); e.hp = e.maxHp; e.state = 'idle'; p.stamina = 100;
+    p.startAttack('light1');
+    const hp0 = e.hp;
+    for (let i = 0; i < 45; i++) frame(1);
+    reach.push(hp0 - e.hp);
+  }
+  check('cuts land at point blank as well as at reach',
+    reach.every(d => d > 3), reach.map(d => d.toFixed(1)).join(' / ') + ' dmg at 0.35 / 0.7 / 1.2 m');
+
+  // damage must respect the numbers in ATTACKS, not compound past them
+  const A = T.ATTACKS;
+  const heavyMax = A.heavy.dmg[1] * 1.35 + 0.01;      // max bounded multiplier
+  let heavySeen = 0;
+  for (const gap of [0.7, 1.0, 1.4, 2.0]) {
+    p.reset(-gap / 2, 1); e.reset(gap / 2, -1); e.hp = e.maxHp; e.state = 'idle'; p.stamina = 100;
+    p.startAttack('heavy');
+    const hp0 = e.hp;
+    for (let i = 0; i < 60; i++) frame(1);
+    heavySeen = Math.max(heavySeen, hp0 - e.hp);
+  }
+  check('heavy damage stays inside the tuned range', heavySeen <= heavyMax && heavySeen > 12,
+    'max heavy=' + heavySeen.toFixed(1) + ' allowed<=' + heavyMax.toFixed(1));
+
+  // --- ember buffer is big enough for the HIGH preset ---
+  T.applyQuality('high');
+  const em = T.emberInfo();
+  T.applyQuality('medium');
+  check('the ember buffer is large enough for High quality', em.count >= 240,
+    'buffer=' + em.count + ' cap(high)=' + em.cap);
+
+  // --- a guard break is counted once (attacker side only) ---
+  const breaks = (src.match(/Game\.stats\.guardBreaks\+\+/g) || []).length;
+  check('a guard break is counted exactly once', breaks === 1, breaks + ' increment site(s)');
+
+  // --- stats keep their full shape after leaving a match ---
+  T.exitToHome();
+  const keysN = Object.keys(T.Game.stats).length;
+  check('leaving a match keeps the stats shape (no undefined on the result card)',
+    keysN >= 6 && 'counters' in T.Game.stats && 'maxCombo' in T.Game.stats, keysN + ' fields');
+
+  // --- mute silences the looping beds, not just one-shot tones ---
+  check('mute suspends the whole audio context',
+    /Sound\.ctx\.suspend\(\)/.test(src) && /state === 'suspended' && !this\.muted/.test(src));
+
+  // --- a queued dash/dodge press expires instead of firing later ---
+  T.startMatch();
+  T.Game.mode = 'fight'; T.Game.fighting = true;
+  p.state = 'stagger'; p.stateT = 0; p.staggerT = 0.9;      // cannot act
+  __key('keydown', 'l');
+  const queuedNow = T.queues().dashQueued;
+  frame(30);                                                 // 0.5 s of being unable to dash
+  check('a dash pressed while staggered does not fire minutes later',
+    queuedNow === true && T.queues().dashQueued === false);
+
+  // --- ArrowUp gives the overhead cut, like W ---
+  __key('keydown', 'arrowup');
+  __key('keydown', 'j');
+  check('ArrowUp + J is the overhead cut (was W only)', T.queues().pendingAttack === 'overhead',
+    T.queues().pendingAttack);
+  __key('keyup', 'arrowup');
+
+  // --- Esc closes the help panel ---
+  document.getElementById('help').classList.remove('hidden');
+  __key('keydown', 'escape');
+  check('Esc closes the How to Play panel', document.getElementById('help').classList.contains('hidden'));
+
+  // --- thunder flash decays back to the arena's own ambience ---
+  const L = T.scene.userData.lights;
+  const baseAmb = (T.ARENAS[T.Settings.arena] || T.ARENAS.sunset).amb;
+  if (L && L.amb) {
+    T.Weather.flash = 1.6; L.amb.intensity = baseAmb + 1.6;
+    frame(20);
+    check('a thunder flash decays back to the arena ambience',
+      Math.abs(L.amb.intensity - baseAmb) < 0.02,
+      'amb=' + L.amb.intensity.toFixed(3) + ' base=' + baseAmb.toFixed(3));
+  } else check('a thunder flash decays back to the arena ambience', false, 'no ambient light');
+
+  // --- footsteps are one per stride and deterministic (they used to double) ---
+  const realStep = T.Sound.footstep;
+  let steps = 0;
+  T.Sound.footstep = () => { steps++; };
+  const walkRun = () => {
+    T.Game.mode = 'fight'; T.Game.fighting = true; T.Game.ai.dummy = true;
+    p.reset(-3, 1); e.reset(3, -1); p.stamina = 100; e.hp = e.maxHp;
+    steps = 0;
+    __key('keydown', 'd');                       // really walk: the update loop owns vx
+    for (let i = 0; i < 40; i++) frame(1);
+    __key('keyup', 'd');
+    return steps;
+  };
+  const runA = walkRun(), runB = walkRun();
+  T.Sound.footstep = realStep;
+  check('footsteps fire once per stride and are deterministic',
+    runA > 0 && runA === runB, runA + ' steps, repeat run ' + runB);
+
+  // --- the AI can re-arm its parry window while already guarding ---
+  e.reset(1.2, -1); e.blocking = true; e.blockStart = 0;
+  T.Game.time = 5;
+  e.setBlock(true, 'high', true);
+  check('the AI can start a parry while it is already holding guard', e.blockStart === 5, 'blockStart=' + e.blockStart);
+
+  // --- defence weights are normalised, so "froze up" is reachable again ---
+  const hard = new T.AI(e, 'hard'), easy = new T.AI(e, 'easy');
+  const tally = ai => {
+    const out = { parry: 0, dodge: 0, block: 0, none: 0 };
+    for (let i = 0; i < 4000; i++) { const r = ai.pickDefence({ height: 'mid' }, 1.2); out[r || 'none']++; }
+    return out;
+  };
+  const hp = tally(hard), ep = tally(easy);
+  check('the AI defence weights are normalised (Hard guards, Easy freezes)',
+    hp.block > hp.dodge && hp.block > hp.parry && ep.none > hp.none,
+    'hard block=' + hp.block + ' dodge=' + hp.dodge + ' parry=' + hp.parry + ' froze=' + hp.none +
+    ' | easy froze=' + ep.none);
+
+  // --- a stale round timer cannot start a round after you leave ---
+  check('leaving a match cancels the pending round timers',
+    /clearTimeout\(roundFightT\); clearTimeout\(roundNextT\)/.test(src) &&
+    /Game\.mode !== 'roundEnd'/.test(src));
+  T.Game.ai.dummy = false;
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');

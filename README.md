@@ -16,7 +16,8 @@ Or just open `index.html` in a browser (WebGL required — Chrome/Edge/Firefox/S
 ## Flow
 
 1. **Home page** — sunset dojo behind the title card, pick Easy / Normal / Hard.
-2. Press **START THE DUEL** (or `Enter`) — the camera swings into the arena, "ROUND 1 … FIGHT!".
+2. Press **FIGHT** (or `Enter`) — the camera swings into the arena, "ROUND 1 … FIGHT!". There is a
+   how-to-play card in the bottom-right corner while you decide.
 3. Win **2 rounds** to take the match. From the result screen: rematch, or back to home.
 
 ## Controls
