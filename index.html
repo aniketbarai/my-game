@@ -101,17 +101,17 @@
             <div class="home-row">
               <span class="diff-label">Arena</span>
               <div class="difficulty" id="arenas">
-                <button data-arena="sunset" class="diff-btn active">Dojo</button>
-                <button data-arena="day" class="diff-btn">Grove</button>
-                <button data-arena="night" class="diff-btn">Night</button>
+                <button data-arena="sunset" class="diff-btn active" title="Sunset dojo">Sunset</button>
+                <button data-arena="day" class="diff-btn" title="Bamboo grove in daylight">Day</button>
+                <button data-arena="night" class="diff-btn" title="Moonlit castle at night">Night</button>
               </div>
             </div>
 
             <div class="home-row">
               <span class="diff-label">Mode</span>
               <div class="difficulty" id="modes">
-                <button id="btnModeDuel" class="diff-btn active">Duel</button>
-                <button id="btnModeTraining" class="diff-btn">Training</button>
+                <button id="btnModeDuel" class="diff-btn active" title="Fight the ronin">Duel</button>
+                <button id="btnModeTraining" class="diff-btn" title="Practise with no timer and no score">Practice</button>
               </div>
             </div>
 
@@ -130,27 +130,29 @@
           </summary>
 
           <div class="howto-body">
+            <p class="howto-aim">Knock out the ronin. Win <b>2 rounds</b> to take the match.</p>
+
             <ul class="howto-list howto-keys">
-              <li><span class="howto-k"><kbd>J</kbd></span><span>Light cut · tap again to chain</span></li>
-              <li><span class="howto-k"><kbd>U</kbd></span><span>Heavy cut · breaks a guard</span></li>
-              <li><span class="howto-k"><kbd>K</kbd></span><span>Hold to block · tap on impact to <b>parry</b></span></li>
-              <li><span class="howto-k"><kbd>W</kbd><kbd>J</kbd></span><span>Overhead cut · <kbd>S</kbd><kbd>J</kbd> sweeps low</span></li>
-              <li><span class="howto-k"><kbd>L</kbd></span><span>Dash · double-tap <kbd>A</kbd>/<kbd>D</kbd> to lunge</span></li>
-              <li><span class="howto-k"><kbd>Q</kbd></span><span>Focus · the world slows down</span></li>
-              <li><span class="howto-k"><kbd class="k-wide">Mouse</kbd></span><span>Left click cuts · hold right to guard</span></li>
+              <li><span class="howto-k"><kbd>A</kbd><kbd>D</kbd></span><span>Move</span></li>
+              <li><span class="howto-k"><kbd>J</kbd></span><span>Attack · tap again to combo</span></li>
+              <li><span class="howto-k"><kbd>U</kbd></span><span>Strong attack · breaks a block</span></li>
+              <li><span class="howto-k"><kbd>K</kbd></span><span>Hold to block · tap to parry</span></li>
+              <li><span class="howto-k"><kbd>L</kbd></span><span>Dash · <kbd>Space</kbd> to dodge</span></li>
+              <li><span class="howto-k"><kbd>Q</kbd></span><span>Slow motion</span></li>
+              <li><span class="howto-k"><kbd class="k-wide">Mouse</kbd></span><span>Click attacks · hold right blocks</span></li>
             </ul>
 
             <ul class="howto-list howto-touch">
-              <li><span class="howto-k"><span class="howto-glyph">⚔️</span></span><span>Cut · tap again to chain</span></li>
-              <li><span class="howto-k"><span class="howto-glyph">💥</span></span><span>Heavy cut · breaks a guard</span></li>
-              <li><span class="howto-k"><span class="howto-glyph">🛡️</span></span><span>Hold to block · tap on impact to <b>parry</b></span></li>
-              <li><span class="howto-k"><span class="howto-glyph">💨</span></span><span>Dash sideways</span></li>
-              <li><span class="howto-k"><span class="howto-glyph">◎</span></span><span>Focus · the world slows down</span></li>
-              <li><span class="howto-k"><span class="howto-glyph">◀▶▲</span></span><span>Move and jump</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">◀▶</span></span><span>Move · <span class="howto-glyph">▲</span> jump</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">⚔️</span></span><span>Attack · tap again to combo</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">💥</span></span><span>Strong attack · breaks a block</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">🛡️</span></span><span>Hold to block · tap to parry</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">💨</span></span><span>Dash</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">◎</span></span><span>Slow motion</span></li>
             </ul>
 
             <p class="howto-foot">
-              <span>First to <b>2 rounds</b> · empty stamina = exhausted</span>
+              <span><b>Empty stamina</b> = you can't block</span>
               <button id="btnHowtoFull" class="howto-more" type="button">Full guide</button>
             </p>
           </div>
@@ -176,7 +178,7 @@
             <span class="set-label">Arena</span>
             <div class="seg" id="setArena">
               <button data-arena="sunset" class="active">SUNSET</button>
-              <button data-arena="day">GROVE</button>
+              <button data-arena="day">DAY</button>
               <button data-arena="night">NIGHT</button>
             </div>
           </div>
@@ -235,7 +237,7 @@
             <li><b>High / low:</b> W+J overhead (beats a low guard) · S+J sweep (beats a high guard)</li>
             <li><b>Block:</b> hold K — tap it just before impact for a <b>perfect parry</b>, then counter</li>
             <li><b>Dash:</b> L · double-tap A/D to lunge that way · <b>Dodge:</b> S+L or Space</li>
-            <li><b>Focus:</b> Q — the world drops to 42% speed for 2.4 s. Costs stamina, 11 s cooldown.</li>
+            <li><b>Slow motion (Focus):</b> Q — the world drops to 42% speed for 2.4 s. Costs stamina, 11 s cooldown.</li>
             <li><b>Mouse:</b> left click cuts, hold right click to guard.</li>
             <li>Running out of stamina leaves you <b>exhausted</b> and unable to guard</li>
             <li>Watch your <span class="stamina-dot"></span> stamina — attacks &amp; blocks drain it. Empty = exhausted!</li>
