@@ -1532,6 +1532,24 @@ check('both visible at maximum arena separation',
     /f\.balance < 28/.test(src) &&
     /f\.setCrouch\(true\)/.test(src) &&
     /Projectiles\.spawnKunai\(f\)/.test(src));
+
+  check('knockdown and getup ignore incoming hits and pause AI steering', (() => {
+    T.Game.mode = 'fight'; T.Game.fighting = true; T.Game.ai.dummy = false;
+    p.reset(-1.0, 1); e.reset(0.5, -1);
+    e.hp = 100; e.balance = 10; e.blocking = false; e.state = 'idle';
+    e.takeHit(10, p, Object.assign({}, T.ATTACKS.heavy, { zone: 'legs' }));
+    const inKd = e.state === 'knockdown' && e.staggerT === 0 && !e.running;
+    const hitDuringKd = e.takeHit(25, p, T.ATTACKS.light1);
+    const vxBefore = e.vx;
+    T.Game.ai.plan = 'approach'; T.Game.ai.think = 0;
+    T.Game.ai.update(1 / 60, p);
+    const aiPaused = e.vx === vxBefore && e.state === 'knockdown';
+    return inKd && hitDuringKd.result === 'none' && e.hp === 90 && aiPaused;
+  })());
+
+  check('getup lerps from actual koRot and running requires canAct()',
+    /this\.getupFromRot = this\.koRot/.test(src) &&
+    /p\.running = p\.canAct\(\) && !p\.blocking && p\.onGround/.test(src));
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
