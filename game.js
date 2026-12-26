@@ -2524,6 +2524,9 @@ window.addEventListener('keydown', e => {
   if (k === 'p') togglePause();
   // Enter starts the duel from the home page (and rematches from the result screen)
   if (k === 'enter') {
+    // Enter on the how-to-play card must fold it, not start a fight
+    const el = document.activeElement;
+    if (el && el.closest && el.closest('.howto')) return;
     if (Game.mode === 'menu') startMatch();
     else if (Game.mode === 'over') startMatch();
   }
@@ -2771,6 +2774,12 @@ $('btnRematch').addEventListener('click', startMatch);
 $('btnMenu').addEventListener('click', exitToHome);
 $('btnHelp').addEventListener('click', () => { Sound.ensure(); Sound.click(); help.classList.remove('hidden'); });
 $('btnCloseHelp').addEventListener('click', () => { Sound.click(); help.classList.add('hidden'); });
+/* the corner "Full guide" link on the home card opens the same How to Play panel */
+const btnHowtoFull = $('btnHowtoFull');
+if (btnHowtoFull) btnHowtoFull.addEventListener('click', e => {
+  e.preventDefault(); e.stopPropagation();
+  Sound.ensure(); Sound.click(); help.classList.remove('hidden');
+});
 $('btnPause').addEventListener('click', () => { Sound.ensure(); togglePause(); });
 
 /* ---- settings panel ---- */

@@ -392,6 +392,78 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   T.Game.ai.dummy = false;
 }
 
+/* ---------------- 3j. home screen: no scrolling, complete controls ---------------- */
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8').replace(/\s+/g, ' ');
+
+  // every id the game reaches for must exist, or the UI breaks silently at runtime
+  const used = new Set();
+  const re = /\$\(\s*'([A-Za-z0-9_]+)'\s*\)|\$\(\s*\"([A-Za-z0-9_]+)\"\s*\)|getElementById\(\s*'([A-Za-z0-9_]+)'\s*\)/g;
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  let m;
+  while ((m = re.exec(src))) used.add(m[1] || m[2] || m[3]);
+  const missing = [...used].filter(id => html.indexOf('id="' + id + '"') < 0);
+  check('every element id the game uses exists in the page', missing.length === 0,
+    missing.length ? 'missing: ' + missing.slice(0, 6).join(', ') : used.size + ' ids resolved');
+
+  // no page scroll on the home screen
+  const homeRule = (css.match(/\.overlay\.home\{([^}]*)\}/) || [])[1] || '';
+  check('the home overlay never scrolls', /overflow:hidden/.test(homeRule) && !/overflow:auto/.test(homeRule),
+    homeRule.trim().slice(0, 60));
+  check('the home layout is viewport-bounded, not fixed-height content',
+    /\.home-shell\{[^}]*max-height:100%/.test(css) && /\.home-shell\{[^}]*grid-template-columns/.test(css),
+    'grid shell with max-height');
+  check('short screens compress instead of scrolling',
+    /@media\s*\(max-height:620px\)/.test(css) && /@media\s*\(max-width:880px\)/.test(css));
+
+  // the controls the game binds to are all on the home screen
+  const home = html.slice(html.indexOf('id="menu"'), html.indexOf('<!-- Settings overlay -->'));
+  check('the home screen offers opponent, arena and mode choice',
+    home.includes('data-diff="easy"') && home.includes('data-arena="sunset"') &&
+    home.includes('id="btnModeDuel"') && home.includes('id="btnModeTraining"'));
+  check('the home screen has the crest, title and start button',
+    home.includes('class="home-logo"') && /home-title[^>]*>THE LAST <em>WAR<\/em>/.test(home) &&
+    home.includes('id="btnFight"'));
+  check('the start button is styled as the primary action',
+    /\.btn-home\{[^}]*background:linear-gradient/.test(css));
+}
+
+/* ---------------- 3k. home: how-to-play corner card ---------------- */
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8').replace(/\s+/g, ' ');
+  const js = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  // the home slice only: the card must live in the menu, not be a stray element
+  const home = html.slice(html.indexOf('id="menu"'), html.indexOf('<!-- Settings overlay -->'));
+
+  check('the home screen carries a how-to-play card',
+    /<details class="howto"[^>]*id="howtoCard"/.test(home) && home.includes('How to play'));
+
+  // never teach a key the game does not bind
+  const bindings = {
+    J: "k === 'j'", U: "k === 'u'", K: "keys['k']", L: "k === 'l'", Q: "k === 'q'",
+    W: "keys['w']", S: "keys['s']"
+  };
+  const unverified = Object.keys(bindings).filter(k => !js.includes(bindings[k]) || !home.includes('<kbd>' + k + '</kbd>'));
+  check('every key the card teaches is really bound in the game', unverified.length === 0,
+    unverified.length ? 'unverified: ' + unverified.join(' ') : Object.keys(bindings).length + ' keys verified');
+
+  check('the card is anchored to the bottom-right corner',
+    /\.howto\{[^}]*position:absolute/.test(css) && /\.howto\{[^}]*right:/.test(css) && /\.howto\{[^}]*bottom:/.test(css));
+  check('the card is out of the page flow, so it can never cause a scroll',
+    /\.howto\{[^}]*position:absolute/.test(css) && /\.howto\{[^}]*display:none/.test(css));
+  check('the card only appears where it can sit beside the menu',
+    /@media \(min-width:1000px\) and \(min-height:580px\)\{[^}]*\.overlay\.home\{padding-right:320px/.test(css));
+  check('the corner card can be collapsed to a pill',
+    /\.howto\[open\] \.howto-chev\{transform:rotate\(180deg\)/.test(css) && /\.howto:not\(\[open\]\)\{width:auto/.test(css));
+  check('touch devices get button hints instead of key caps',
+    /@media \(pointer:coarse\)\{[^@]*\.howto-touch\{display:flex/.test(css) && /\.howto-keys\{display:none/.test(css));
+  check('the Full guide button opens the full help panel',
+    js.includes('btnHowtoFull') && /btnHowtoFull[^;]*help\.classList\.remove\('hidden'\)|btnHowtoFull[\s\S]{0,200}help\.classList\.remove\('hidden'\)/.test(js) &&
+    /<div id="help"/.test(html));
+}
+
 /* ---------------- 3i. branding: The Last War ---------------- */
 {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');

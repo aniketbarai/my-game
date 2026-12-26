@@ -78,40 +78,83 @@
 
       <!-- ================= HOME / LANDING PAGE ================= -->
       <div id="menu" class="overlay home">
-        <div class="home-main">
-          <img class="home-logo" src="assets/branding/hero-logo.png" alt="The Last War"
-               width="220" height="220" fetchpriority="high" />
-          <h1 class="home-title">THE LAST <em>WAR</em></h1>
-          <p class="home-lede">Draw the katana. Block, parry, and cut down the ronin.</p>
+        <div class="home-shell">
 
-          <div class="home-row">
-            <span class="diff-label">Opponent</span>
-            <div class="difficulty" id="difficulty">
-              <button data-diff="easy" class="diff-btn">Easy</button>
-              <button data-diff="normal" class="diff-btn active">Normal</button>
-              <button data-diff="hard" class="diff-btn">Hard</button>
+          <section class="home-brand">
+            <img class="home-logo" src="assets/branding/hero-logo.png" alt="The Last War"
+                 width="512" height="512" fetchpriority="high" />
+            <h1 class="home-title">THE LAST <em>WAR</em></h1>
+            <p class="home-lede">Draw the katana. Block, parry, cut down the ronin.</p>
+            <p class="stats-line" id="statsLine"></p>
+          </section>
+
+          <section class="home-panel">
+            <div class="home-row">
+              <span class="diff-label">Opponent</span>
+              <div class="difficulty" id="difficulty">
+                <button data-diff="easy" class="diff-btn">Easy</button>
+                <button data-diff="normal" class="diff-btn active">Normal</button>
+                <button data-diff="hard" class="diff-btn">Hard</button>
+              </div>
             </div>
 
-          </div>
-          <div class="home-row">
-            <span class="diff-label">Arena</span>
-            <div class="difficulty" id="arenas">
-              <button data-arena="sunset" class="diff-btn active">Dojo</button>
-              <button data-arena="day" class="diff-btn">Grove</button>
-              <button data-arena="night" class="diff-btn">Night</button>
+            <div class="home-row">
+              <span class="diff-label">Arena</span>
+              <div class="difficulty" id="arenas">
+                <button data-arena="sunset" class="diff-btn active">Dojo</button>
+                <button data-arena="day" class="diff-btn">Grove</button>
+                <button data-arena="night" class="diff-btn">Night</button>
+              </div>
             </div>
-          </div>
-          <div class="home-row">
-            <span class="diff-label">Mode</span>
-            <div class="difficulty" id="modes">
-              <button id="btnModeDuel" class="diff-btn active">Duel</button>
-              <button id="btnModeTraining" class="diff-btn">Training</button>
-            </div>
-          </div>
 
-          <button id="btnFight" class="btn-primary btn-home">FIGHT</button>
-          <p class="stats-line" id="statsLine"></p>
+            <div class="home-row">
+              <span class="diff-label">Mode</span>
+              <div class="difficulty" id="modes">
+                <button id="btnModeDuel" class="diff-btn active">Duel</button>
+                <button id="btnModeTraining" class="diff-btn">Training</button>
+              </div>
+            </div>
+
+            <button id="btnFight" class="btn-primary btn-home">FIGHT<span class="btn-key">ENTER</span></button>
+            <p class="home-hint">Press <b>Enter</b> to start &nbsp;·&nbsp; <b>⚙</b> for graphics, audio &amp; weather</p>
+          </section>
+
         </div>
+
+        <!-- How to play: a corner card, never part of the page flow -->
+        <details class="howto" id="howtoCard" open>
+          <summary class="howto-head">
+            <span class="howto-icon" aria-hidden="true">?</span>
+            <span class="howto-title">How to play</span>
+            <span class="howto-chev" aria-hidden="true"></span>
+          </summary>
+
+          <div class="howto-body">
+            <ul class="howto-list howto-keys">
+              <li><span class="howto-k"><kbd>J</kbd></span><span>Light cut · tap again to chain</span></li>
+              <li><span class="howto-k"><kbd>U</kbd></span><span>Heavy cut · breaks a guard</span></li>
+              <li><span class="howto-k"><kbd>K</kbd></span><span>Hold to block · tap on impact to <b>parry</b></span></li>
+              <li><span class="howto-k"><kbd>W</kbd><kbd>J</kbd></span><span>Overhead cut · <kbd>S</kbd><kbd>J</kbd> sweeps low</span></li>
+              <li><span class="howto-k"><kbd>L</kbd></span><span>Dash · double-tap <kbd>A</kbd>/<kbd>D</kbd> to lunge</span></li>
+              <li><span class="howto-k"><kbd>Q</kbd></span><span>Focus · the world slows down</span></li>
+              <li><span class="howto-k"><kbd class="k-wide">Mouse</kbd></span><span>Left click cuts · hold right to guard</span></li>
+            </ul>
+
+            <ul class="howto-list howto-touch">
+              <li><span class="howto-k"><span class="howto-glyph">⚔️</span></span><span>Cut · tap again to chain</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">💥</span></span><span>Heavy cut · breaks a guard</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">🛡️</span></span><span>Hold to block · tap on impact to <b>parry</b></span></li>
+              <li><span class="howto-k"><span class="howto-glyph">💨</span></span><span>Dash sideways</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">◎</span></span><span>Focus · the world slows down</span></li>
+              <li><span class="howto-k"><span class="howto-glyph">◀▶▲</span></span><span>Move and jump</span></li>
+            </ul>
+
+            <p class="howto-foot">
+              <span>First to <b>2 rounds</b> · empty stamina = exhausted</span>
+              <button id="btnHowtoFull" class="howto-more" type="button">Full guide</button>
+            </p>
+          </div>
+        </details>
       </div>
 
       <!-- Settings overlay -->
