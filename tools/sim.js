@@ -129,7 +129,7 @@ function runMatch(diff, seedStyle) {
 }
 
 for (const diff of ['easy', 'normal', 'hard']) {
-  const runs = [runMatch(diff), runMatch(diff), runMatch(diff)];
+  const runs = [1,2,3,4,5].map(() => runMatch(diff));
   const r = runs.reduce((acc, x) => {
     for (const k of ['playerHits', 'enemyHits', 'dmgDealt', 'dmgTaken', 'dodgeTries']) acc[k] = (acc[k] || 0) + x[k] / runs.length;
     for (const k of ['attacks', 'punishes', 'parries', 'dodges']) acc.aiStats[k] = (acc.aiStats[k] || 0) + x.aiStats[k] / runs.length;

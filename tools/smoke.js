@@ -71,7 +71,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -159,6 +159,12 @@ check('Enter starts the duel from the home page', document.getElementById('menu'
 document.getElementById('btnFight').click();
 check('START hides home screen', document.getElementById('menu').classList.contains('hidden'));
 check('START shows HUD', !document.getElementById('hud').classList.contains('hidden'));
+(function makePassive() {
+  const a = T.Game.ai;
+  a.dummy = true;                       // the same switch training mode uses
+  a.plan = 'approach'; a.think = 99; a.defendPlan = null; a.seenAtk = null;
+})();
+T.Game.enemy.attackCd = 999; T.Game.enemy.dashCd = 999;
 frame(120);
 check('intro hands over to the fight', T.Game.mode === 'fight', T.Game.mode);
 frame(20);
@@ -167,11 +173,6 @@ check('fighters stay framed during the fight',
   'height=' + (screenFraction(T.Game.player.rig.group) * 100).toFixed(0) + '% of screen');
 
 /* combat */
-(function makePassive() {
-  const a = T.Game.ai;
-  a.dummy = true;                       // the same switch training mode uses
-  a.plan = 'approach'; a.think = 99; a.defendPlan = null; a.seenAtk = null;
-})();
 T.Game.player.state = 'idle'; T.Game.player.stateT = 0;
 T.Game.enemy.state = 'idle'; T.Game.enemy.stateT = 0; T.Game.enemy.attackCd = 9; T.Game.enemy.dashCd = 9;
 T.Game.player.x = T.Game.enemy.x - 0.9;
@@ -185,7 +186,11 @@ for (let i = 0; i < 34; i++) {
   const sz = T.Game.player.rig.shR.rotation.z;
   minShoulder = Math.min(minShoulder, sz); maxShoulder = Math.max(maxShoulder, sz);
 }
-check('attack damages the enemy', T.Game.enemy.hp < eHp0, eHp0.toFixed(0) + ' -> ' + T.Game.enemy.hp.toFixed(0));
+check('attack damages the enemy', T.Game.enemy.hp < eHp0, eHp0.toFixed(0) + ' -> ' + T.Game.enemy.hp.toFixed(0)
+  + ' | p=' + T.Game.player.state + ' atk=' + (T.Game.player.atk && T.Game.player.atk.key)
+  + ' e=' + T.Game.enemy.state + ' blk=' + T.Game.enemy.blocking
+  + ' sep=' + Math.abs(T.Game.enemy.x - T.Game.player.x).toFixed(2)
+  + ' pstagger=' + T.Game.player.staggerT.toFixed(2) + ' ts=' + T.Game.timeScale);
 check('swing plays the blade arc + hip/torso drive',
   maxArc > 0.05 && maxTwist > 0.3 && minShoulder < -1.2 && maxShoulder > 0.8,
   'arc=' + maxArc.toFixed(2) + ' torsoY=' + maxTwist.toFixed(2) +
@@ -198,6 +203,16 @@ let landedAt = -1, landCrouch = 0;
 for (let i = 0; i < 90; i++) {
   frame(1);
   if (landedAt < 0 && T.Game.player.onGround) { landedAt = i; landCrouch = T.Game.player.landT; }
+}
+{
+  // regression: one jump press must not repeat forever
+  const p = T.Game.player;
+  p.state = 'idle'; p.stateT = 0; p.y = 0; p.onGround = true;
+  global.__key('keydown', 'w');
+  frame(4); global.__key('keyup', 'w');
+  let jumps = 0, wasAir = false;
+  for (let i = 0; i < 90; i++) { frame(1); if (!p.onGround && !wasAir) jumps++; wasAir = !p.onGround; }
+  check('one jump press = one jump', jumps === 1, 'jumps=' + jumps);
 }
 check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >= 0 && landCrouch > 0.1,
   'peak=' + peakY.toFixed(2) + 'm landedAfter=' + landedAt + 'f landT=' + landCrouch.toFixed(2));
@@ -346,6 +361,14 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   p.state = 'attack'; p.atk = T.ATTACKS.light1; p.stateT = 0.05;
   frame(2);
   p.state = 'idle'; p.atk = null;                       // the swing whiffed
+  p.hasHit = true;
+  frame(10);                                            // let any hitstop drain
+  check('AI notices a missed attack', ai2.punishT > 0, 'punishT=' + ai2.punishT.toFixed(2)
+    + ' seen=' + (ai2.seenAtk && ai2.seenAtk.key) + ' eDead=' + e.dead + ' fighting=' + T.Game.fighting
+    + ' pState=' + p.state + ' pAtk=' + (p.atk && p.atk.key) + ' dist=' + Math.abs(e.x - p.x).toFixed(2));
+  // let it act on the opening (defence is what it would otherwise pick, so pin it)
+  ai2.d.blockChance = 0; ai2.d.parryChance = 0; ai2.d.dodgeChance = 0;
+  ai2.think = 0; ai2.defendPlan = null; ai2.blockT = 0; e.setBlock(false);
   let punished = false;
   for (let i = 0; i < 40; i++) {
     frame(1);
@@ -454,7 +477,52 @@ check('both visible at maximum arena separation',
   check('cool rim light separates the fighters', rim >= 1);
 }
 
-/* ---------------- 9. no japanese text anywhere ---------------- */
+/* ---------------- 9. graphics, audio and settings ---------------- */
+{
+  const sun = T.scene.userData.lights.sun;
+  const before = sun.shadow.mapSize.x;
+  T.applyQuality('low');
+  const low = sun.shadow.mapSize.x;
+  T.applyQuality('high');
+  const high = sun.shadow.mapSize.x;
+  check('quality setting drives shadow resolution', low < before && high > before,
+    'low=' + low + ' medium=' + before + ' high=' + high);
+
+  const fog0 = T.scene.fog.color.getHex();
+  const arenaNight = T.setArena('night');
+  const fogN = T.scene.fog.color.getHex();
+  const sunN = T.scene.userData.lights.sun.intensity;
+  T.setArena('sunset');
+  check('arenas relight the world (night is darker and bluer)',
+    arenaNight === 'night' && fogN !== fog0 && sunN < 1.0 && T.scene.fog.color.getHex() === fog0,
+    'nightFog=#' + fogN.toString(16) + ' sunI=' + sunN);
+
+  T.Game.shakeMag = 0;
+  T.Settings.shake = false;
+  T.Game.shake(0.3);
+  const noShake = T.Game.shakeMag;
+  T.Settings.shake = true;
+  T.Game.shake(0.3);
+  check('camera shake can be switched off', noShake === 0 && T.Game.shakeMag > 0.2);
+
+  const hasVolumes = T.Settings.volMaster >= 0 && T.Settings.volMusic >= 0 && T.Settings.volSfx >= 0;
+  check('audio mixers exist for master / music / effects', hasVolumes,
+    'master=' + T.Settings.volMaster + ' music=' + T.Settings.volMusic + ' sfx=' + T.Settings.volSfx);
+
+  // training mode: no timer, dummy opponent
+  T.Game.training = true;
+  T.Game.ai.dummy = true;
+  T.Game.enemy.reset(1.2, -1);
+  T.Game.player.reset(-1.2, 1);
+  const t0 = T.Game.timer;
+  frame(90);
+  check('training mode freezes the round timer', T.Game.timer === t0 && document.getElementById('timer').textContent === '∞',
+    'timer=' + T.Game.timer + '/' + t0 + ' hud=' + document.getElementById('timer').textContent);
+  T.Game.training = false;
+  T.Game.ai.dummy = false;
+}
+
+/* ---------------- 10. no japanese text anywhere ---------------- */
 {
   const cjk = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/;
   const bad = [];

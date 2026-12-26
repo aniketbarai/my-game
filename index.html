@@ -20,6 +20,7 @@
       <button id="btnExit" class="icon-btn exit-btn hidden" title="Exit the duel (Esc)">✕</button>
       <button id="btnBlood" class="icon-btn" title="Toggle blood effects">🩸</button>
       <button id="btnSound" class="icon-btn" title="Toggle sound">🔊</button>
+      <button id="btnSettings" class="icon-btn" title="Settings">⚙</button>
       <button id="btnHelp" class="icon-btn" title="How to play">?</button>
     </div>
   </header>
@@ -74,6 +75,23 @@
               </div>
             </div>
 
+            <div class="home-diff">
+              <span class="diff-label">ARENA</span>
+              <div class="difficulty" id="arenas">
+                <button data-arena="sunset" class="diff-btn active">SUNSET DOJO</button>
+                <button data-arena="day" class="diff-btn">BAMBOO GROVE</button>
+                <button data-arena="night" class="diff-btn">MOONLIT CASTLE</button>
+              </div>
+            </div>
+
+            <div class="home-diff">
+              <span class="diff-label">MODE</span>
+              <div class="difficulty" id="modes">
+                <button id="btnModeDuel" class="diff-btn active">DUEL · BEST OF 3</button>
+                <button id="btnModeTraining" class="diff-btn">TRAINING</button>
+              </div>
+            </div>
+
             <button id="btnFight" class="btn-primary btn-home">⚔ &nbsp;START THE DUEL</button>
             <p class="home-enter">or press <kbd>Enter</kbd></p>
 
@@ -89,6 +107,56 @@
             </div>
             <p class="stats-line" id="statsLine"></p>
           </div>
+        </div>
+      </div>
+
+      <!-- Settings overlay -->
+      <div id="settings" class="overlay hidden">
+        <div class="panel settings-panel">
+          <div class="panel-badge">SETTINGS</div>
+          <h2 class="settings-title">OPTIONS</h2>
+
+          <div class="set-row">
+            <span class="set-label">Graphics quality</span>
+            <div class="seg" id="setQuality">
+              <button data-q="low">LOW</button>
+              <button data-q="medium" class="active">MEDIUM</button>
+              <button data-q="high">HIGH</button>
+            </div>
+          </div>
+
+          <div class="set-row">
+            <span class="set-label">Arena</span>
+            <div class="seg" id="setArena">
+              <button data-arena="sunset" class="active">SUNSET</button>
+              <button data-arena="day">GROVE</button>
+              <button data-arena="night">NIGHT</button>
+            </div>
+          </div>
+
+          <div class="set-row">
+            <label class="set-label" for="volMaster">Master volume</label>
+            <input id="volMaster" class="slider" type="range" min="0" max="100" value="90">
+          </div>
+          <div class="set-row">
+            <label class="set-label" for="volMusic">Music</label>
+            <input id="volMusic" class="slider" type="range" min="0" max="100" value="50">
+          </div>
+          <div class="set-row">
+            <label class="set-label" for="volSfx">Effects</label>
+            <input id="volSfx" class="slider" type="range" min="0" max="100" value="90">
+          </div>
+
+          <div class="set-row">
+            <span class="set-label">Camera shake</span>
+            <div class="seg" id="setShake">
+              <button data-shake="on" class="active">ON</button>
+              <button data-shake="off">OFF</button>
+            </div>
+          </div>
+
+          <p class="set-note">Settings are saved on this device. Quality below HIGH reduces shadow resolution and effect density — useful on phones.</p>
+          <button id="btnCloseSettings" class="btn-primary">DONE</button>
         </div>
       </div>
 
