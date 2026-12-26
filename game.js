@@ -2249,6 +2249,7 @@ function buildFighter(colors) {
   // saya (scabbard) worn in the obi
   const saya = mk(new THREE.BoxGeometry(0.62, 0.032, 0.045), mat(0x131417, 0.55));
   saya.position.set(-0.26, 0.1, 0.02); saya.rotation.z = -0.28; hips.add(saya);
+  rig.saya = saya; rig.sayaHome = { x: -0.26, y: 0.1, rz: -0.28 };
   const koiguchi = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 12), gold);
   koiguchi.rotation.z = Math.PI / 2; koiguchi.position.set(0.05, 0.19, 0.02); hips.add(koiguchi);
 
@@ -2284,7 +2285,10 @@ function buildFighter(colors) {
   rig.footR = legR.foot; rig.footL = legL.foot; rig.toeR = legR.toe; rig.toeL = legL.toe;
 
   /* ---------------- blade arc (whoosh) ---------------- */
-  const arc = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.92, 30, 1, -0.85, 1.7),
+  // The ring starts outside the body (inner radius 0.68 > head centre 0.52 +
+  // skull 0.10): an additive near-white band over the head blew the whole upper
+  // body out to white on every swing, which read as the top half vanishing.
+  const arc = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.98, 30, 1, -0.5, 1.0),
     new THREE.MeshBasicMaterial({ color: 0xdbeeff, transparent: true, opacity: 0, side: THREE.DoubleSide,
       depthWrite: false, blending: THREE.AdditiveBlending }));
   arc.position.set(0.06, 1.2, 0);
@@ -2306,6 +2310,16 @@ function buildFighter(colors) {
     { m: obi, dry: 0.9 }, { m: lacquer, dry: 0.28 }, { m: leather, dry: 0.8 }
   ];
   rig.contact = makeContactShadow();
+  // body landmarks + how far the flesh reaches from each: used to rest a fallen
+  // fighter on the ground instead of letting the floor swallow half of him.
+  // The sword is deliberately absent - it is dropped on a KO and a blade lying
+  // on the ground must not hold the body up.
+  rig.fallContacts = [
+    [head, 0.12], [torso, 0.20], [hips, 0.20],
+    [armR.sh, 0.10], [armL.sh, 0.10], [armR.el, 0.07], [armL.el, 0.07],
+    [armR.hand, 0.06], [armL.hand, 0.06],
+    [legR.knee, 0.09], [legL.knee, 0.09], [legR.foot, 0.06], [legL.foot, 0.06]
+  ];
 
   return rig;
 }
@@ -2395,6 +2409,11 @@ function spring(s, target, stiff, damp, dt) {
   s.x += s.v * dt;
   return s.x;
 }
+/* never let a non-finite pose angle reach the skeleton: every one of these is
+   lerped from its own previous value, so a single NaN sticks for the rest of the
+   match - and three.js culls the NaN subtree, which is how a fighter's whole
+   upper half (torso + head + both arms + sword) could vanish mid-fight. */
+const fin = (v) => (isFinite(v) ? v : 0);
 function newSprings() {
   return { lean: { x: 0, v: 0 }, side: { x: 0, v: 0 }, neck: { x: 0, v: 0 },
     cloth: { x: 0, v: 0 }, drapeR: { x: 0, v: 0 }, drapeL: { x: 0, v: 0 },
@@ -2714,7 +2733,7 @@ const Projectiles = {
           p.dir = -p.dir; p.vx = -p.vx * 0.7; p.vy = 2.6;
           spawnSparks(p.x, p.y, 0, 14);
         } else if (r.result === 'hit') {
-          Game.stats.hits++;
+          if (p.owner === Game.player) Game.stats.hits++;   // the card is the PLAYER's scoreline
           p.life = 0;
         }
       }
@@ -2897,6 +2916,7 @@ class Fighter {
     this.hitDir = 1;
     this.ragdoll = Physics.newRagdoll();
     this.kunaiCd = 0;
+    this.phase = rand(0, Math.PI * 2);   // off-balance sway offset (read by the pose code)
     this.rig = webglOK ? buildFighter(colors) : null;
     this.ext = null;
     this.syncRig();
@@ -2962,6 +2982,7 @@ class Fighter {
     this.zone = null;
     returnSword(this.rig);
     if (this.rig) { this.rig.fall.position.y = 0; this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
+    this.phase = rand(0, Math.PI * 2);
     this.resetRigPose();
     this.syncRig();
   }
@@ -3213,7 +3234,7 @@ class Fighter {
         attacker.vx = attacker.facing * -2.0; attacker.atk = null; attacker.blocking = false;
         Game.shake(0.07); Game.hitstop(0.11);
         this.counterT = 1.1;
-        Game.stats.parries++;
+        if (this === Game.player) Game.stats.parries++;   // results card: player's only
         Crowd.cheer(this === Game.player ? 'player' : 'enemy', 1.2);
         if (this === Game.enemy && Game.ai && Game.ai.stats) Game.ai.stats.parries++;   // a real parry, not an attempt
         showCombo('PERFECT PARRY — COUNTER!', '#fbbf24');
@@ -3226,6 +3247,8 @@ class Fighter {
       const chip = dmg * (atk.guardBreak ? 0.3 : 0.15);
       this.hp = Math.max(0, this.hp - chip);
       if (chip >= 0.5) floatDamage(this.x, 1.35, chip, 'block');
+      // a guard worn down to nothing is a KO, not a fighter standing at 0 HP
+      if (this.hp <= 0) { this.fallKO(attacker); return { result: 'guardbreak', dmg: chip }; }
       return { result: 'blocked', dmg: chip };
     }
 
@@ -3292,17 +3315,26 @@ class Fighter {
       }
     }
     attacker.combo++; attacker.comboT = 1.5;
-    Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
+    if (attacker === Game.player) Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
     if (attacker.combo >= 2) showCombo(comboRank(attacker.combo) + ' RANK · ' + attacker.combo + ' HIT', attacker.combo >= 4 ? '#fbbf24' : '#22d3ee');
-    if (this.hp <= 0) {
-      this.sp.fall.v = 2.6; this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
-      Physics.triggerRagdoll(this, this.vx, attacker.facing);
-      Sound.ko(); Game.shake(0.22);
-      startCinematic('ko', this.x, this.facing);
-      spawnBlood(this.x, 1.0, 0, attacker.facing, 130, 6);
-      splat(this.x + attacker.facing * 0.8, 0, 1.1); splat(this.x - attacker.facing * 0.5, rand(-0.6, 0.6), 0.7);
-    }
+    if (this.hp <= 0) this.fallKO(attacker);
     return { result: 'hit', dmg };
+  }
+
+  /* the body gives out: shared by a clean cut and by a guard that is chipped
+     away to nothing, so both end with a KO instead of a 0-HP fighter stuck
+     standing there blocking */
+  fallKO(attacker) {
+    if (this.dead) return;
+    this.hp = 0; this.dead = true; this.state = 'ko'; this.stateT = 0;
+    this.blocking = false; this.atk = null; this.comboStep = 0;
+    const dir = attacker ? attacker.facing : 1;
+    this.sp.fall.v = 2.6; this.vy = 3.2; this.vx = dir * 2;
+    if (typeof Physics !== 'undefined') Physics.triggerRagdoll(this, this.vx, dir);
+    Sound.ko(); Game.shake(0.22);
+    startCinematic('ko', this.x, this.facing);
+    spawnBlood(this.x, 1.0, 0, dir, 130, 6);
+    splat(this.x + dir * 0.8, 0, 1.1); splat(this.x - dir * 0.5, rand(-0.6, 0.6), 0.7);
   }
 
   update(dt, opp) {
@@ -3368,7 +3400,7 @@ class Fighter {
               });
               const r = opp.takeHit(dmg, this, hitInfo);
               if (r.result === 'hit') {
-                Game.stats.hits++;
+                if (this === Game.player) Game.stats.hits++;   // the card is the PLAYER's scoreline
                 showCombo(a.key === 'kick' ? 'GUARD SHOVE!' : 'POMMEL STUN!', '#fbbf24');
               }
             }
@@ -3408,9 +3440,9 @@ class Fighter {
             else if (contact.zone === 'head') hitInfo.poise = Math.max(hitInfo.poise || 1, 2);
             const r = opp.takeHit(dmg, this, hitInfo);
             if (r.result === 'hit') {
-              Game.stats.hits++;
+              if (this === Game.player) Game.stats.hits++;   // the card is the PLAYER's scoreline
               if (contact.zone === 'head' && !countering) showCombo('HEAD CUT', '#f43f5e');
-              if (countering) { Game.stats.counters++; showCombo('COUNTER ' + Math.round(dmg), '#f59e0b'); Sound.counter(); this.counterT = 0; }
+              if (countering) { if (this === Game.player) Game.stats.counters++; showCombo('COUNTER ' + Math.round(dmg), '#f59e0b'); Sound.counter(); this.counterT = 0; }
             }
             // "GUARD BREAKS" on the results card means breaks the PLAYER caused
             if (r.result === 'guardbreak' && this === Game.player) Game.stats.guardBreaks++;
@@ -3987,6 +4019,9 @@ function startMatch() {
   if (MobileGate.up) return;          // the card is a wall, not a suggestion
   Sound.ensure(); Sound.click();
   clearTimeout(roundFightT); clearTimeout(roundNextT);   // no stale round from the last match
+  // leave no trace of the last match's finishing-blow slow motion: it used to
+  // survive exitToHome() and run the first 3.5 s of the NEW match at 35% speed
+  cinematic = null; Game.timeScale = 1; Game.hitstopT = 0;
   if (!DIFFS[Game.diff]) Game.diff = 'normal';        // never build an AI from a missing preset
   Game.pWins = 0; Game.eWins = 0; Game.round = 1;
   Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
@@ -4063,6 +4098,7 @@ function exitToHome() {
   Sound.click();
   if (typeof StoryIntro !== 'undefined' && StoryIntro.active) StoryIntro.cleanup();
   clearTimeout(roundFightT); clearTimeout(roundNextT);
+  cinematic = null; Game.timeScale = 1; Game.hitstopT = 0;   // no slow-motion menu
   paused = false;
   Game.mode = 'menu'; Game.fighting = false;
   Game.pWins = 0; Game.eWins = 0; Game.round = 1; Game.timer = 60; Game.timerAcc = 0;
@@ -4405,6 +4441,8 @@ function feedBladeTrail(f, dt) {
   }
 }
 
+const FALL_PT = new THREE.Vector3();     // scratch point for the KO ground clamp
+
 function poseFighter(f, t, dt) {
   if (f.ext) { f.ext.update(dt, f, t); feedBladeTrail(f, dt); return; }
   if (!f.rig) return;
@@ -4497,7 +4535,7 @@ function poseFighter(f, t, dt) {
     legRx = ch.legRx; legLx = ch.legLx;
     swordSpin = ch.swordSpin; skirtX = ch.skirtX; wristZ = ch.wrist;
     const cq = seg(at, wEnd, cEnd);
-    arc = (at > wEnd && at < cEnd) ? Math.sin(Math.PI * cq) * 0.95 : 0;
+    arc = (at > wEnd && at < cEnd) ? Math.sin(Math.PI * cq) * 0.35 : 0;
     arcRot = lerp(P.arcFrom === undefined ? 1.45 : P.arcFrom,
                   P.arcTo === undefined ? -1.25 : P.arcTo, cq);
     // follow-through: mass carries the blade past the end of the cut, then it settles
@@ -4738,6 +4776,14 @@ function poseFighter(f, t, dt) {
   headX += clamp(neckS, -0.45, 0.45);
 
   /* ---------- drive the skeleton ---------- */
+  torX = fin(torX); torY = fin(torY); torZ = fin(torZ);
+  headX = fin(headX); headY = fin(headY); hipY = fin(hipY); hipTwist = fin(hipTwist);
+  shRz = fin(shRz); shRx = fin(shRx); elRz = fin(elRz);
+  shLz = fin(shLz); shLx = fin(shLx); elLz = fin(elLz);
+  legRz = fin(legRz); legLz = fin(legLz); legRx = fin(legRx); legLx = fin(legLx);
+  kneeRz = fin(kneeRz); kneeLz = fin(kneeLz);
+  swordSpin = fin(swordSpin); wristZ = fin(wristZ); skirtX = fin(skirtX);
+  fallZ = fin(fallZ); arcRot = fin(arcRot); arc = fin(arc);
   const HIP_LIFT = 0.045;   // soles sit exactly on the ground plane
   r.hips.position.y = lerp(r.hips.position.y, hipY + HIP_LIFT, k);
   r.hips.rotation.y = lerp(r.hips.rotation.y, hipTwist, k);
@@ -4831,9 +4877,36 @@ function poseFighter(f, t, dt) {
   //
 
   r.fall.rotation.z = f.state === 'ko' ? fallZ : lerp(r.fall.rotation.z, fallZ, k);
-  // rest the back on the gravel instead of sinking half into it
+  // Rest the body ON the gravel instead of sinking into it.
+  // The rig is rotated rigidly about the feet, so past ~70 degrees the far side
+  // of the body (back, shoulder, the back of the skull) swings below y=0 and the
+  // opaque floor hides it — the loser looks sliced in half on the ground. A
+  // fixed lift can never match every pose, so lift by what the pose actually
+  // needs: the lowest body landmark (never the sword, which is dropped and would
+  // otherwise hold the whole corpse up in the air) is rested on y=0.
   const down = clamp(fallZ / (Math.PI / 2 - 0.08), 0, 1);
-  r.fall.position.y = 0.14 * down * down;
+  r.fall.position.y = 0;
+  if (down > 0.02) {
+    r.group.updateMatrixWorld(true);
+    let low = Infinity;
+    for (let i = 0; i < r.fallContacts.length; i++) {
+      const c = r.fallContacts[i];
+      c[0].getWorldPosition(FALL_PT);
+      const y = FALL_PT.y - c[1];
+      if (y < low) low = y;
+    }
+    if (low < 0 && isFinite(low)) r.fall.position.y = -low;
+  }
+  // The scabbard is worn through the obi and sticks out behind the hip, so
+  // lying down drives its far end through the gravel. Let it swing flat and ride
+  // on the hip; done every frame so it returns to the obi when the fighter gets
+  // up (up is 0 at rest, which restores the worn position exactly).
+  if (r.saya) {
+    const th = r.fall.rotation.z, home = r.sayaHome;
+    r.saya.rotation.z = lerp(home.rz, home.rz - down * 0.95, down);
+    const up = down * 0.19;
+    r.saya.position.set(home.x + up * Math.sin(th), home.y + up * Math.cos(th), 0.02);
+  }
   r.blob.position.x = -0.85 * down; r.blob.scale.x = 1 + down;
   r.ring.visible = !f.dead;
   if (f.dead) dropSword(f, down, dt);

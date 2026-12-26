@@ -1552,4 +1552,156 @@ check('both visible at maximum arena separation',
     /p\.running = p\.canAct\(\) && !p\.blocking && p\.onGround/.test(src));
 }
 
+
+/* ---------------- 22. fight-audit regressions ----------------
+   Found by driving the real loop (fuzz at every difficulty, then targeted
+   scenarios); each one is pinned here so it cannot come back unnoticed. */
+{
+  const p = T.Game.player, e = T.Game.enemy, A = T.ATTACKS;
+  const fresh = (d) => { T.Game.diff = d || 'normal'; T.startMatch(); T.Game.mode = 'fight'; T.Game.fighting = true; };
+
+  // --- 1. a guard chipped down to nothing is a KO, not a fighter at 0 HP ---
+  fresh('hard');
+  p.reset(-1, 1); e.reset(1, -1);
+  p.hp = 25; p.stamina = 100; p.blocking = true; p.state = 'block'; p.guard = 'high';
+  const chipAtk = { height: 'mid', guardBreak: true, poise: 3, zone: 'torso', dmg: [10, 10], stagger: 0.2, dirX: 1, contactY: 1.2 };
+  let lastResult = '';
+  for (let i = 0; i < 4; i++) {
+    p.blockStart = -99;                        // no parry window: pure chip damage
+    lastResult = p.takeHit(30, e, chipAtk).result;
+    p.blocking = true; p.stamina = 100;
+  }
+  check('a guard chipped to zero HP is a KO, not a 0-HP fighter', p.dead === true && p.hp === 0 && p.state === 'ko',
+    'result=' + lastResult + ' hp=' + p.hp.toFixed(1) + ' dead=' + p.dead);
+
+  // --- 2. the result card only counts the PLAYER's hits ---
+  fresh('normal');
+  p.reset(-2, 1); e.reset(2, -1);
+  T.Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
+  const hpBefore = p.hp;
+  for (let i = 0; i < 900; i++) {
+    frame(1);
+    if (T.Game.mode !== 'fight') { T.Game.pWins = 0; T.Game.eWins = 0; fresh(); p.reset(-2, 1); e.reset(2, -1); }
+  }
+  check('the AI\'s own hits never appear on the player\'s results card',
+    T.Game.stats.hits === 0 && T.Game.stats.parries === 0 && T.Game.stats.counters === 0 && T.Game.stats.maxCombo === 0,
+    'player lost ' + (hpBefore - p.hp).toFixed(0) + ' hp, stats hits=' + T.Game.stats.hits + ' combo=' + T.Game.stats.maxCombo);
+
+  // --- 3. the finishing-blow slow motion must not leak into the next match ---
+  fresh('normal');
+  p.reset(-1, 1); e.reset(0.6, -1); e.hp = 5;
+  e.takeHit(500, p, Object.assign({}, A.heavy, { zone: 'torso', dirX: 1, contactY: 1.2 }));
+  frame(1);
+  const tsAtKO = T.Game.timeScale;
+  T.exitToHome();
+  T.startMatch(); T.Game.mode = 'fight'; T.Game.fighting = true;
+  frame(1);
+  const tsNew = T.Game.timeScale;
+  let slowFrames = 0;
+  for (let i = 0; i < 240; i++) { frame(1); if (T.Game.timeScale < 1) slowFrames++; }
+  check('the KO slow motion does not follow you into the next match',
+    tsAtKO < 1 && tsNew === 1 && slowFrames === 0,
+    'timeScale ' + tsAtKO.toFixed(2) + ' -> ' + tsNew.toFixed(2) + ', ' + slowFrames + ' slow frames');
+
+  // --- 4. the dead stay dead ---
+  // (this used to inherit whatever the AI had done in test 3, so it asserted
+  // against a live enemy and failed whenever he was still standing)
+  fresh('normal');
+  p.reset(-2, 1); e.reset(1, -1);
+  e.hp = 0; e.dead = true; e.state = 'ko'; e.blocking = false; e.atk = null;
+  const deadAtk = e.startAttack('light1'), deadBlock = e.setBlock(true), deadDodge = e.startDodge();
+  check('a dead fighter cannot attack, block or dodge',
+    deadAtk === false && !deadBlock && deadDodge === false,
+    'attack=' + deadAtk + ' block=' + deadBlock + ' dodge=' + deadDodge);
+
+  // --- 5. a fallen fighter rests ON the gravel, not through it ---
+  // The rig rotates about the feet, so past ~70 degrees the far side of the body
+  // swings under the floor and the opaque ground hides it: the loser looked cut
+  // in half on the ground.
+  fresh('normal');
+  p.reset(-2, 1); e.reset(1, -1);
+  for (let i = 0; i < 10; i++) frame(1);
+  p.takeHit(500, e, Object.assign({}, A.heavy, { zone: 'torso', dirX: 1, contactY: 1.2 }));
+  let bodyLow = 99, hipsEnd = 0, headEnd = 0;
+  const bodyBox = new THREE.Box3();
+  for (let i = 0; i < 160; i++) {
+    frame(1);
+    T.scene.updateMatrixWorld(true);
+    p.rig.fall.traverse(o => {
+      if (!o.isMesh) return;
+      let n = o, skip = false;                     // the dropped sword is not the body
+      while (n) { if (n === p.rig.sword || n === p.rig.arc) skip = true; n = n.parent; }
+      if (skip) return;
+      bodyBox.setFromObject(o);
+      bodyLow = Math.min(bodyLow, bodyBox.min.y);
+    });
+    hipsEnd = p.rig.hips.getWorldPosition(new THREE.Vector3()).y;
+    headEnd = p.rig.head.getWorldPosition(new THREE.Vector3()).y;
+  }
+  // -0.12 leaves room for the flared hakama, which is cloth and spreads on the
+  // gravel; the body itself (torso, head, limbs, scabbard) must sit on top.
+  check('a fallen fighter rests on the ground instead of sinking into it',
+    bodyLow > -0.12 && hipsEnd < 0.45 && headEnd < 0.6,
+    'lowest ' + bodyLow.toFixed(3) + ' m, hips ' + hipsEnd.toFixed(2) + ' m, head ' + headEnd.toFixed(2) + ' m');
+
+  // --- 6. the swing flash must never blow out the fighter's own upper body ---
+  // The whoosh arc is additive near-white. Sized wrong (inner radius 0.42 at
+  // chest height, peak opacity 0.95) it covered 80% of the fighter's own head
+  // and the top half vanished into a white flash on every swing.
+  const insideArc = (ring, wpt) => {
+    const l = wpt.clone().applyMatrix4(new THREE.Matrix4().copy(ring.matrixWorld).invert());
+    const rad = Math.hypot(l.x, l.y), par = ring.geometry.parameters;
+    let d = Math.atan2(l.y, l.x) - par.thetaStart;
+    while (d < 0) d += Math.PI * 2;
+    while (d > Math.PI * 2) d -= Math.PI * 2;
+    return rad >= par.innerRadius && rad <= par.outerRadius && d <= par.thetaLength;
+  };
+  let headCover = 0, peakArc = 0;
+  for (const move of ['light1', 'heavy', 'overhead', 'low']) {
+    fresh('normal');
+    p.reset(-2.2, 1); e.reset(2.2, -1);
+    for (let i = 0; i < 8; i++) frame(1);
+    if (move === 'overhead') { p.vy = 7.2; p.onGround = false; }
+    p.startAttack(move);
+    for (let i = 0; i < 50; i++) {
+      frame(1); T.scene.updateMatrixWorld(true);
+      const ring = p.rig.arc;
+      if (!ring.visible) continue;
+      peakArc = Math.max(peakArc, ring.material.opacity);
+      const pts = [];
+      p.rig.head.traverse(o => {
+        if (!o.isMesh) return;
+        const pos = o.geometry.attributes.position; if (!pos) return;
+        const step = Math.max(1, Math.floor(pos.count / 40));
+        for (let j = 0; j < pos.count; j += step) {
+          pts.push(new THREE.Vector3().fromBufferAttribute(pos, j).applyMatrix4(o.matrixWorld));
+        }
+      });
+      if (pts.length) headCover = Math.max(headCover, pts.filter(q => insideArc(ring, q)).length / pts.length);
+    }
+  }
+  check('the swing flash never covers the fighter\'s own head',
+    headCover === 0 && peakArc > 0.05 && peakArc < 0.5,
+    'head covered ' + (headCover * 100).toFixed(0) + '%, arc peak ' + peakArc.toFixed(2));
+
+  // --- 7. a fighter drained of balance must keep a solid upper body ---
+  // f.phase was read by the off-balance sway but never defined, so the moment
+  // balance dropped below 35 the torso got Math.sin(t * 9.5 + undefined) = NaN.
+  // The torso rotation is lerped from itself, so the NaN stuck for the rest of
+  // the match, and three.js culls a NaN subtree: torso + head + both arms +
+  // sword (the whole upper half) disappeared mid-fight.
+  fresh('normal');
+  p.reset(-2, 1); e.reset(1, -1);
+  for (let i = 0; i < 6; i++) frame(1);
+  p.balance = 12;                                   // well inside the sway branch
+  let torsoFinite = true, limbFinite = true;
+  for (let i = 0; i < 90; i++) {
+    frame(1); T.scene.updateMatrixWorld(true);
+    if (!isFinite(p.rig.torso.rotation.x) || !isFinite(p.rig.torso.rotation.z)) torsoFinite = false;
+    if (!isFinite(p.rig.head.rotation.y) || !isFinite(p.rig.shR.rotation.z) || !isFinite(p.rig.legR.rotation.z)) limbFinite = false;
+  }
+  check('a fighter drained of balance keeps a solid upper body',
+    torsoFinite && limbFinite && isFinite(p.phase) && p.balance < 35,
+    'torso.z=' + p.rig.torso.rotation.z.toFixed(2) + ' head.y=' + p.rig.head.rotation.y.toFixed(2) + ' phase=' + (isFinite(p.phase) ? 'set' : 'NaN'));
+}
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
