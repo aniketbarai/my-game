@@ -2685,7 +2685,7 @@ function updateWins() {
   $('eWins').textContent = '○'.repeat(Math.max(0, 2 - Game.eWins)) + '●'.repeat(Game.eWins);
 }
 function startMatch() {
-  if (MobileGate.isUp()) return;      // the gate is a wall, not a suggestion
+  if (MobileGate.up) return;          // the card is a wall, not a suggestion
   Sound.ensure(); Sound.click();
   clearTimeout(roundFightT); clearTimeout(roundNextT);   // no stale round from the last match
   if (!DIFFS[Game.diff]) Game.diff = 'normal';        // never build an AI from a missing preset
@@ -2901,9 +2901,6 @@ if (btnGateCopy) btnGateCopy.addEventListener('click', () => {
     btnGateCopy.textContent = url;      // no clipboard API: show it so it can be selected
   }
 });
-const btnGateBypass = $('btnGateBypass');
-if (btnGateBypass) btnGateBypass.addEventListener('click', () => { Sound.ensure(); MobileGate.bypass(); });
-
 function showStats() {
   const rec = store.get('bladeDuel', { w: 0, l: 0 });
   if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
@@ -3517,28 +3514,47 @@ function updateCinematic(dt) {
   if (cinematic.t >= cinematic.dur) { cinematic = null; Game.timeScale = 1; }
 }
 /* ================= Desktop-only gate =================
-   The duel needs a keyboard and a mouse, so phones and tablets get a card
-   instead of the arena. While the gate is up the render loop does no work at
-   all - no WebGL, no audio scheduling, no battery burn. */
+   The screen decides, not the player: a touch device, or a viewport too small to
+   hold the arena, gets the card; anything bigger gets the game. There is no
+   manual override, and while the card is up the render loop does no work at all. */
 const MobileGate = {
-  mq: (typeof window.matchMedia === 'function')
-    ? window.matchMedia('(pointer: coarse) and (max-width: 1100px)')
-    : { matches: false },
-  bypassed: false,
-  isUp() { return !this.bypassed && !!(this.mq && this.mq.matches); },
-  bypass() {
-    this.bypassed = true;
-    const g = $('mobileGate'); if (g) g.classList.add('hidden');
+  MIN_SIDE: 520,          // below this, no device has room for a duel
+  MAX_TOUCH_SIDE: 1100,   // a touch device up to this size is a phone/tablet
+  up: false, forced: false,
+  shouldGate() {
+    if (this.forced) return true;
+    const w = window.innerWidth || 0, h = window.innerHeight || 0;
+    const shortSide = Math.min(w, h);
+    if (shortSide < this.MIN_SIDE) return true;        // a tiny window is no arena
+    const touch = (typeof window.matchMedia === 'function')
+      ? window.matchMedia('(pointer: coarse)').matches : false;
+    return touch && shortSide < this.MAX_TOUCH_SIDE;
+  },
+  evaluate() {
+    this.up = this.shouldGate();
+    const el = $('mobileGate');
+    if (el) el.classList.toggle('show', this.up);
+    return this.up;
   }
 };
-/* ?gate=1 shows the phone card on a desktop, so it can be checked in a browser */
-if (typeof location !== 'undefined' && /[?&]gate=1\b/.test(location.search || '')) {
-  const gEl = $('mobileGate'); if (gEl) gEl.classList.add('force');
+function syncMobileGate() {
+  const was = MobileGate.up;
+  const up = MobileGate.evaluate();
+  if (up && !was && Game.mode !== 'menu') exitToHome();   // shrank mid-fight: leave the match
+  if (up) { Sound.stopMusic(); Sound.stopAmbience(); }
+  return up;
 }
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('resize', syncMobileGate);
+  window.addEventListener('orientationchange', syncMobileGate);
+}
+/* ?gate=1 previews the card on a desktop, so it can be checked in a browser */
+if (typeof location !== 'undefined' && /[?&]gate=1\b/.test(location.search || '')) MobileGate.forced = true;
+try { syncMobileGate(); } catch (e) {}
 
 function loop(now) {
   requestAnimationFrame(loop);
-  if (MobileGate.isUp()) return;      // phones/tablets: no rendering at all
+  if (MobileGate.up) return;          // phones/tablets: no rendering at all
   if (!webglOK) return;
   let dt = Math.min(0.033, Math.max(0, (now - last) / 1000)); last = now; // never negative/huge
   const realDt = dt;

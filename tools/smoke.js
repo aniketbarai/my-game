@@ -1196,31 +1196,40 @@ check('both visible at maximum arena separation',
   const gate = html.slice(html.indexOf('id="mobileGate"'), html.indexOf('<!-- Top bar -->'));
 
   check('phones get a desktop-only card instead of the game',
-    /id="mobileGate"/.test(html) && /class="gate-card"/.test(gate) && /Desktop only/i.test(gate));
+    /id="mobileGate"/.test(html) && /class="gate-card"/.test(gate));
   check('the card carries the crest, the game name and the developer credit',
     /gate-logo[^>]*hero-logo\.png/.test(gate) && /gate-title[^>]*>THE LAST <em>WAR<\/em>/.test(gate) &&
     /Aniket Barai/.test(gate));
-  check('the card offers the link and a way past it',
-    /id="btnGateCopy"/.test(gate) && /id="btnGateBypass"/.test(gate));
-  check('the gate is only shown on touch devices, never for a narrow desktop window',
-    /@media \(pointer:coarse\) and \(max-width:1100px\)\{ \.mobile-gate\{display:flex/.test(css) &&
-    /\.mobile-gate\{ display:none;/.test(css));
-  check('a phone never pays for rendering while the gate is up',
-    /if \(MobileGate\.isUp\(\)\) return;\s*\/\/ phones/.test(src) && /if \(MobileGate\.isUp\(\)\) return;\s*\/\/ the gate/.test(src));
-  check('the link copy and bypass buttons are wired', /btnGateCopy/.test(src) && /btnGateBypass/.test(src) && /MobileGate\.bypass\(\)/.test(src));
+  check('the card has no manual override - the screen size decides',
+    !/btnGateBypass/.test(html) && !/continue anyway/i.test(html) && !/MobileGate\.bypass/.test(src));
+  check('the card stays hidden until the game decides, then shows',
+    /\.mobile-gate\{ display:none;/.test(css) && /\.mobile-gate\.show\{display:flex;/.test(css) &&
+    /classList\.toggle\('show', this\.up\)/.test(src));
+  check('a phone never pays for rendering while the card is up',
+    (src.match(/if \(MobileGate\.up\) return;/g) || []).length === 2);
 
-  // the gate logic itself: up on a phone, down after "continue anyway"
-  const onPhone = T.MobileGate.mq.matches;
-  T.MobileGate.mq.matches = true;
-  const upOnPhone = T.MobileGate.isUp();
-  T.MobileGate.bypass();
-  const upAfterBypass = T.MobileGate.isUp();
-  T.MobileGate.mq.matches = onPhone; T.MobileGate.bypassed = false;
-  check('the gate blocks a phone and releases on "continue anyway"', upOnPhone === true && upAfterBypass === false);
+  // the detection itself: automatic, from the size of the screen
+  const saveW = global.innerWidth, saveH = global.innerHeight;
+  global.innerWidth = 1280; global.innerHeight = 720;
+  const desktop = T.MobileGate.shouldGate();
+  global.innerWidth = 390; global.innerHeight = 844;
+  const phone = T.MobileGate.shouldGate();
+  global.innerWidth = 844; global.innerHeight = 390;
+  const phoneLandscape = T.MobileGate.shouldGate();
+  global.innerWidth = 480; global.innerHeight = 900;
+  const tinyDesktop = T.MobileGate.shouldGate();
+  global.innerWidth = saveW; global.innerHeight = saveH;
+  check('the gate is detected automatically from the screen size',
+    desktop === false && phone === true && phoneLandscape === true && tinyDesktop === true,
+    'desktop=' + desktop + ' phone=' + phone + ' landscape=' + phoneLandscape + ' tiny=' + tinyDesktop);
+  check('it re-checks itself when the window changes', /addEventListener\('resize', syncMobileGate\)/.test(src) &&
+    /addEventListener\('orientationchange', syncMobileGate\)/.test(src));
 
-  // ?gate=1 previews the card on a desktop
-  check('?gate=1 forces the card so it can be checked from a desktop',
-    /\.mobile-gate\.force\{display:flex/.test(css) && /gate=1/.test(src));
+  const wasForced = T.MobileGate.forced;
+  T.MobileGate.forced = true;
+  const forced = T.MobileGate.shouldGate();
+  T.MobileGate.forced = wasForced;
+  check('?gate=1 still previews the card on a desktop', forced === true);
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
