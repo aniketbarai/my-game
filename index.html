@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>BLADE DUEL 3D — Sword Fight Arena</title>
-<meta name="description" content="A realistic 3D sword fighting browser game with blood effects. Duel an AI samurai, block, parry and strike. Free to play in your browser." />
+<meta name="description" content="A realistic 3D sword fighting game set in a Japanese sunset dojo. Duel a samurai ronin, block, parry and strike. Free in your browser." />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
@@ -52,32 +52,38 @@
       <div id="announce" class="announce hidden"></div>
       <div id="combo" class="combo hidden"></div>
 
-      <!-- Menu overlay -->
-      <div id="menu" class="overlay">
-        <div class="panel">
-          <div class="panel-badge">3D SWORD FIGHT ARENA</div>
-          <h1>BLADE <em>DUEL</em></h1>
-          <p class="tagline">Face the Ronin. Master your blade. Feel every strike.</p>
+      <!-- ================= HOME / LANDING PAGE ================= -->
+      <div id="menu" class="overlay home">
+        <div class="home-wrap">
+          <div class="home-main">
+            <div class="home-kanji" aria-hidden="true">刃</div>
+            <div class="home-badge">侍 &nbsp;·&nbsp; 3D SWORD FIGHT ARENA</div>
+            <h1 class="home-title">BLADE <em>DUEL</em><span class="home-ver">3D</span></h1>
+            <p class="home-jp">刃の決闘 &nbsp;—&nbsp; 夕暮れの道場</p>
+            <p class="home-lede">A sunset dojo beneath Mt. Fuji. Steel, sakura and blood.<br/>Face the ronin and master the blade.</p>
 
-          <div class="difficulty" id="difficulty">
-            <button data-diff="easy" class="diff-btn">EASY</button>
-            <button data-diff="normal" class="diff-btn active">NORMAL</button>
-            <button data-diff="hard" class="diff-btn">HARD</button>
+            <div class="home-diff">
+              <span class="diff-label">OPPONENT</span>
+              <div class="difficulty" id="difficulty">
+                <button data-diff="easy" class="diff-btn">EASY</button>
+                <button data-diff="normal" class="diff-btn active">NORMAL</button>
+                <button data-diff="hard" class="diff-btn">HARD</button>
+              </div>
+            </div>
+
+            <button id="btnFight" class="btn-primary btn-home">⚔ &nbsp;START THE DUEL</button>
+            <p class="home-enter">or press <kbd>Enter</kbd></p>
+
+            <div class="controls-grid home-controls">
+              <div><kbd>A</kbd><kbd>D</kbd> Move</div>
+              <div><kbd>W</kbd> Jump</div>
+              <div><kbd>J</kbd> Attack</div>
+              <div><kbd>K</kbd> Block</div>
+              <div><kbd>L</kbd> Dash strike</div>
+              <div><kbd>P</kbd> Pause</div>
+            </div>
+            <p class="stats-line" id="statsLine"></p>
           </div>
-
-          <button id="btnFight" class="btn-primary">⚔️ &nbsp;ENTER THE ARENA</button>
-
-          <div class="controls-grid">
-            <div><kbd>A</kbd><kbd>D</kbd> Move</div>
-            <div><kbd>W</kbd> Jump</div>
-            <div><kbd>J</kbd> Attack</div>
-            <div><kbd>K</kbd> Block</div>
-            <div><kbd>L</kbd> Dash Strike</div>
-            <div><kbd>←</kbd><kbd>→</kbd> Alt move</div>
-          </div>
-          <p class="hint">Tip: Block right before a hit to <b>PARRY</b> — the enemy staggers and you deal bonus damage!</p>
-          <p class="hint">🩸 Strikes draw blood — the arena will stain. Toggle blood with the drop button.</p>
-          <p class="stats-line" id="statsLine"></p>
         </div>
       </div>
 
@@ -108,7 +114,7 @@
           <p class="tagline" id="goSub">The Ronin falls.</p>
           <div class="go-stats" id="goStats"></div>
           <button id="btnRematch" class="btn-primary">⚔️ &nbsp;REMATCH</button>
-          <button id="btnMenu" class="btn-ghost">Back to Menu</button>
+          <button id="btnMenu" class="btn-ghost">⌂ &nbsp;BACK TO HOME</button>
         </div>
       </div>
 
