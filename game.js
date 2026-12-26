@@ -300,9 +300,15 @@ function setArena(key) {
     L.hemi.color.setHex(a.hemiSky); L.hemi.intensity = a.hemiI;
     L.amb.intensity = a.amb;
     if (L.lantern) L.lantern.intensity = a.lantern;
-    if (L.sunDisc) L.sunDisc.material.color.setHex(a.sunDisc);
+    if (L.sunDisc) L.sunDisc.material.color.setHex(a.sunDisc).convertSRGBToLinear();
   }
-  if (scene.userData.sky) scene.userData.sky.material.color.setHex(a.sky);
+  if (scene.userData.sky) {
+    const m = scene.userData.sky.material;
+    if (!m.userData.evening) { m.userData.evening = m.map; m.userData.day = daySkyTexture(); }
+    m.map = arena === 'day' ? m.userData.day : m.userData.evening;
+    m.color.setHex(a.sky).convertSRGBToLinear();
+  }
+  if (L && L.halo) L.halo.visible = arena !== 'day';
   if (renderer) renderer.toneMappingExposure = a.exposure;
   refreshEnvironment();
   return arena;
@@ -376,6 +382,39 @@ function makeSkyTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.encoding = THREE.sRGBEncoding;
   return tex;
+}
+/* Hex colours are authored in sRGB, but the renderer lights in linear space.
+   Without this conversion every surface comes out pale and washed. */
+function linearizeColors(root) {
+  const done = new Set();
+  root.traverse(o => {
+    [].concat(o.material || []).forEach(m => {
+      if (done.has(m)) return;
+      done.add(m);
+      if (m.color) m.color.convertSRGBToLinear();
+      if (m.emissive) m.emissive.convertSRGBToLinear();
+    });
+  });
+}
+/* soft round sprite, so motes and petals are not hard squares */
+function dotTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.5, 'rgba(255,255,255,0.8)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+function daySkyTexture() {
+  const c = document.createElement('canvas'); c.width = 8; c.height = 512;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#2f6fc4'); grad.addColorStop(0.55, '#6fa8e0'); grad.addColorStop(1, '#dcecf5');
+  g.fillStyle = grad; g.fillRect(0, 0, 8, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
 }
 function mat(color, rough, metal) { return new THREE.MeshStandardMaterial({ color, roughness: rough == null ? 0.85 : rough, metalness: metal || 0 }); }
 
@@ -534,8 +573,9 @@ function buildWorld() {
   // setting sun + halo
   const sun = new THREE.Mesh(new THREE.CircleGeometry(5.4, 40), new THREE.MeshBasicMaterial({ color: 0xffe9b0, fog: false }));
   sun.position.set(15, 13, -78); scene.add(sun);
-  const halo = new THREE.Mesh(new THREE.CircleGeometry(14, 40),
-    new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.2, fog: false }));
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(18, 40),
+    new THREE.MeshBasicMaterial({ color: 0xf59e0b, map: dotTexture(), transparent: true, opacity: 0.55,
+      depthWrite: false, fog: false }));
   halo.position.set(15, 13, -79); scene.add(halo);
 
   // long evening clouds
@@ -570,16 +610,7 @@ function buildWorld() {
   scene.userData.lights = { sun: sunLight, hemi, amb, fill, bounce, rim, sunDisc: sun, halo };
   scene.userData.sky = sky;
 
-  /* ================= stone path, bamboo, hanging lanterns ================= */
-  (function stonePath() {
-    const slabMat = new THREE.MeshStandardMaterial({ map: stoneTexture(), color: 0x8d9298, roughness: 0.94 });
-    for (let i = -7; i <= 7; i++) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(rand(0.85, 1.25), 0.06, rand(0.6, 0.95)), slabMat);
-      slab.position.set(rand(-0.3, 0.3), 0.035, i * 0.95);
-      slab.rotation.y = rand(-0.06, 0.06);
-      slab.receiveShadow = true; scene.add(slab);
-    }
-  })();
+  /* ================= bamboo, hanging lanterns ================= */
   (function bambooGrove() {
     const caneM = new THREE.MeshStandardMaterial({ color: 0x6f8f3a, roughness: 0.72 });
     const leafM = new THREE.MeshStandardMaterial({ color: 0x3f5f28, roughness: 0.85, side: THREE.DoubleSide });
@@ -600,15 +631,6 @@ function buildWorld() {
         }
       }
       group.position.set(bx, 0, bz); scene.add(group);
-    }
-    // low grass tufts around the arena edge
-    const grassM = new THREE.MeshStandardMaterial({ color: 0x4a6b30, roughness: 0.95, side: THREE.DoubleSide });
-    for (let i = 0; i < 90; i++) {
-      const tuft = new THREE.Mesh(new THREE.PlaneGeometry(rand(0.14, 0.3), rand(0.2, 0.45)), grassM);
-      const a = rand(0, Math.PI * 2), r = rand(6.5, 15);
-      tuft.position.set(Math.cos(a) * r, 0.15, Math.sin(a) * r * 0.7 - 1);
-      tuft.rotation.y = rand(0, 3.14);
-      scene.add(tuft);
     }
   })();
   (function hangingLanterns() {
@@ -649,6 +671,7 @@ function buildWorld() {
   const sc = document.createElement('canvas'); sc.width = 1024; sc.height = 256;
   splatCtx = sc.getContext('2d');
   splatTex = new THREE.CanvasTexture(sc);
+  splatTex.encoding = THREE.sRGBEncoding;
   const splat = new THREE.Mesh(new THREE.PlaneGeometry(28, 8),
     new THREE.MeshBasicMaterial({ map: splatTex, transparent: true, depthWrite: false }));
   splat.rotation.x = -Math.PI / 2; splat.position.y = 0.012; scene.add(splat);
@@ -751,8 +774,8 @@ function buildWorld() {
       br.rotation.z = Math.cos(a) * 0.75; br.rotation.x = -Math.sin(a) * 0.75;
       br.castShadow = true; g.add(br);
     }
-    for (let i = 0; i < 12; i++) {
-      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(0.5, 0.95), 0), mat(blossomTones[i % blossomTones.length], 0.95));
+    for (let i = 0; i < 22; i++) {
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(0.38, 0.72), 1), mat(blossomTones[i % blossomTones.length], 0.95));
       b.position.set(rand(-1.7, 1.7), rand(3.0, 4.3), rand(-1.7, 1.7));
       b.castShadow = true; g.add(b);
     }
@@ -925,7 +948,7 @@ function initEmbers() {
   }
   emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
   emberGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const m = new THREE.PointsMaterial({ size: 0.075, vertexColors: true, transparent: true,
+  const m = new THREE.PointsMaterial({ size: 0.06, map: dotTexture(), vertexColors: true, transparent: true,
     opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
   const pts = new THREE.Points(emberGeo, m);
   pts.frustumCulled = false; scene.add(pts);
@@ -949,7 +972,7 @@ function initPetals() {
   petalPos = new Float32Array(90 * 3);
   for (let i = 0; i < 90; i++) { petals.push({ x: rand(-14, 14), y: rand(0, 8), z: rand(-6, 3), ph: rand(0, 6.28), s: rand(0.4, 1) }); }
   petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3).setUsage(THREE.DynamicDrawUsage));
-  const pts = new THREE.Points(petalGeo, new THREE.PointsMaterial({ color: 0xfb7185, size: 0.09, transparent: true, opacity: 0.8 }));
+  const pts = new THREE.Points(petalGeo, new THREE.PointsMaterial({ color: 0xfb7185, map: dotTexture(), size: 0.12, depthWrite: false, transparent: true, opacity: 0.8 }));
   pts.frustumCulled = false; scene.add(pts);
 }
 function updatePetals(t, dt) {
@@ -1481,7 +1504,9 @@ function buildFighter(colors) {
 
   const mk = (geo, m) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = true; return mesh; };
   const at = (parent, geo, m, x, y, z) => { const mesh = mk(geo, m); mesh.position.set(x, y, z); parent.add(mesh); return mesh; };
-  const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg || 22);
+  // points must run bottom-to-top, or the surface faces inward and renders inside-out
+  const lathe = (pts, seg) => new THREE.LatheGeometry(
+    (pts[0][1] > pts[pts.length - 1][1] ? pts.slice().reverse() : pts).map(p => new THREE.Vector2(p[0], p[1])), seg || 22);
 
   /* ---------------- pelvis + hakama ---------------- */
   const hips = new THREE.Group(); hips.position.y = 0.95; fall.add(hips); rig.hips = hips;
@@ -1493,14 +1518,6 @@ function buildFighter(colors) {
   const skirt = new THREE.Group(); hips.add(skirt); rig.skirt = skirt;
   const skirtMesh = mk(lathe([[0.185, 0.04], [0.215, -0.1], [0.25, -0.26], [0.275, -0.4]], 26), hakama);
   skirtMesh.scale.set(0.78, 1, 1.06); skirt.add(skirtMesh);
-  // pleats
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.2;
-    const pleat = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.42, 0.012), hakama);
-    pleat.position.set(Math.cos(a) * 0.235, -0.2, Math.sin(a) * 0.235);
-    pleat.rotation.y = -a; skirt.add(pleat);
-  }
-
   // obi (sash) with knot at the back
   const sash = mk(lathe([[0.17, 0.0], [0.178, 0.05], [0.172, 0.11]], 24), obi);
   sash.scale.set(0.72, 1, 1.04); sash.position.y = 0.14; hips.add(sash);
@@ -1522,6 +1539,15 @@ function buildFighter(colors) {
   });
   const collarBand = mk(new THREE.CylinderGeometry(0.075, 0.08, 0.05, 18, 1, true), obi);
   collarBand.position.y = 0.45; collarBand.scale.set(0.8, 1, 1.1); torso.add(collarBand);
+
+  // kataginu: the stiff winged vest that gives a samurai his outline
+  [-1, 1].forEach(s => {
+    const wing = mk(new THREE.CylinderGeometry(0.05, 0.11, 0.17, 4, 1), hakama);
+    wing.scale.set(1.15, 1, 0.55);
+    wing.position.set(0, 0.405, s * 0.19);
+    wing.rotation.set(s * 1.2, Math.PI / 4, 0);
+    torso.add(wing);
+  });
 
   /* ---------------- head ---------------- */
   const head = new THREE.Group(); head.position.y = 0.52; torso.add(head); rig.head = head;
@@ -1560,14 +1586,14 @@ function buildFighter(colors) {
 
   // hair: cap + chonmage topknot
   const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.103, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hair);
-  hairCap.scale.set(0.97, 1.04, 0.93); hairCap.position.set(0.002, 0.086, 0); head.add(hairCap);
+  hairCap.scale.set(0.97, 1.04, 0.93); hairCap.position.set(-0.008, 0.09, 0); hairCap.rotation.z = 0.5; head.add(hairCap);
   const topknot = mk(new THREE.CylinderGeometry(0.018, 0.024, 0.07, 10), hair);
   topknot.position.set(-0.03, 0.185, 0); topknot.rotation.z = 0.5; head.add(topknot);
   const topknotEnd = mk(new THREE.SphereGeometry(0.022, 10, 8), hair);
   topknotEnd.position.set(-0.055, 0.2, 0); head.add(topknotEnd);
   const headband = new THREE.Mesh(new THREE.TorusGeometry(0.099, 0.0085, 8, 24), obi);
   headband.rotation.x = Math.PI / 2;
-  headband.position.set(0.004, 0.128, 0); headband.scale.set(1, 0.9, 1); head.add(headband);
+  headband.position.set(0.004, 0.142, 0); headband.scale.set(1, 0.9, 1); head.add(headband);
 
   /* ---------------- arms ---------------- */
   function arm(side) {
@@ -1575,15 +1601,21 @@ function buildFighter(colors) {
     const deltoid = mk(new THREE.SphereGeometry(0.062, 14, 12), kimono);
     deltoid.scale.set(0.95, 0.9, 1); sh.add(deltoid);
     // kimono sleeve (wide, hangs from the shoulder)
-    const sleeve = mk(lathe([[0.062, 0], [0.075, -0.1], [0.082, -0.22], [0.07, -0.3]], 16), kimono);
+    const sleeve = mk(lathe([[0.064, 0.01], [0.074, -0.1], [0.072, -0.22], [0.056, -0.3]], 18), kimono);
     sleeve.scale.set(0.9, 1, 1); sh.add(sleeve);
     const upper = mk(new THREE.CylinderGeometry(0.047, 0.041, 0.28, 12), skin);
     upper.position.y = -0.15; sh.add(upper);
+
+    const sode = new THREE.Group(); sode.position.y = -0.17; sh.add(sode);
+    const drape = mk(lathe([[0.05, 0.03], [0.068, -0.07], [0.06, -0.15], [0.004, -0.17]], 16), kimono);
+    drape.scale.set(0.9, 1, 0.6); sode.add(drape);
 
     const el = new THREE.Group(); el.position.y = -0.3; sh.add(el);
     const elbow = mk(new THREE.SphereGeometry(0.042, 12, 10), skin); el.add(elbow);
     const fore = mk(lathe([[0.045, 0.02], [0.049, -0.06], [0.036, -0.2], [0.031, -0.26]], 14), skin);
     el.add(fore);
+    const tekko = mk(new THREE.CylinderGeometry(0.043, 0.037, 0.13, 14), leather);
+    tekko.position.y = -0.18; el.add(tekko);
 
     const hand = new THREE.Group(); hand.position.y = -0.275; el.add(hand);
     const palm = mk(new THREE.BoxGeometry(0.085, 0.075, 0.028), skin); hand.add(palm);
@@ -1595,10 +1627,11 @@ function buildFighter(colors) {
     }
     const thumb = mk(new THREE.BoxGeometry(0.04, 0.022, 0.02), skin);
     thumb.position.set(0.03, -0.012, -0.038); thumb.rotation.z = 0.4; hand.add(thumb);
-    return { sh, el, hand };
+    return { sh, el, hand, sode };
   }
   const armR = arm(1), armL = arm(-1);
   rig.shR = armR.sh; rig.elR = armR.el; rig.handR = armR.hand;
+  rig.sodeR = armR.sode; rig.sodeL = armL.sode;
   rig.shL = armL.sh; rig.elL = armL.el; rig.handL = armL.hand;
 
   /* ---------------- katana ---------------- */
@@ -1662,24 +1695,26 @@ function buildFighter(colors) {
   /* ---------------- legs ---------------- */
   function leg(side) {
     const hip = new THREE.Group(); hip.position.set(0, -0.07, side * 0.095); hips.add(hip);
-    const thigh = mk(lathe([[0.075, 0.02], [0.088, -0.1], [0.08, -0.26], [0.066, -0.42]], 16), hakama);
+    const thigh = mk(lathe([[0.084, 0.03], [0.106, -0.12], [0.104, -0.28], [0.092, -0.47]], 14), hakama);
     hip.add(thigh);
 
     const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee);
-    const kneeCap = mk(new THREE.SphereGeometry(0.058, 12, 10), hakama); knee.add(kneeCap);
-    const shin = mk(lathe([[0.062, -0.02], [0.07, -0.12], [0.05, -0.3], [0.038, -0.4]], 16), hakama);
+    const kneeCap = mk(new THREE.SphereGeometry(0.075, 14, 12), hakama); knee.add(kneeCap);
+    const shin = mk(lathe([[0.09, 0.01], [0.096, -0.12], [0.108, -0.25], [0.114, -0.33], [0.04, -0.34], [0.038, -0.41]], 14), hakama);
     knee.add(shin);
-    // tabi + waraji sandal
-    const foot = mk(new THREE.BoxGeometry(0.2, 0.055, 0.085), leather);
-    foot.position.set(0.05, -0.415, 0); knee.add(foot);
-    const toe = mk(new THREE.BoxGeometry(0.06, 0.04, 0.078), leather);
-    toe.position.set(0.165, -0.42, 0); knee.add(toe);
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.088), obi);
-    strap.position.set(0.1, -0.392, 0); knee.add(strap);
-    return { hip, knee, foot, toe };
+    // tabi + waraji sandal on an ankle joint, so the sole can stay flat
+    const ankle = new THREE.Group(); ankle.position.y = -0.39; knee.add(ankle);
+    const foot = mk(new THREE.BoxGeometry(0.17, 0.052, 0.088), leather);
+    foot.position.set(0.045, -0.025, 0); ankle.add(foot);
+    const toe = mk(new THREE.SphereGeometry(0.044, 12, 8), leather);
+    toe.scale.set(1.1, 0.55, 1); toe.position.set(0.13, -0.028, 0); ankle.add(toe);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.09), obi);
+    strap.position.set(0.085, 0.004, 0); ankle.add(strap);
+    return { hip, knee, foot, toe, ankle };
   }
   const legR = leg(1), legL = leg(-1);
   rig.legR = legR.hip; rig.kneeR = legR.knee; rig.legL = legL.hip; rig.kneeL = legL.knee;
+  rig.ankleR = legR.ankle; rig.ankleL = legL.ankle;
   rig.footR = legR.foot; rig.footL = legL.foot; rig.toeR = legR.toe; rig.toeL = legL.toe;
 
   /* ---------------- blade arc (whoosh) ---------------- */
@@ -1767,6 +1802,17 @@ function segSegDist(p1, q1, p2, q2) {
   return d1.length();
 }
 
+/* damped spring: overshoots and settles the way a real mass does */
+function spring(s, target, stiff, damp, dt) {
+  s.v += ((target - s.x) * stiff - s.v * damp) * dt;
+  s.x += s.v * dt;
+  return s.x;
+}
+function newSprings() {
+  return { lean: { x: 0, v: 0 }, side: { x: 0, v: 0 }, neck: { x: 0, v: 0 },
+    cloth: { x: 0, v: 0 }, drapeR: { x: 0, v: 0 }, drapeL: { x: 0, v: 0 }, fall: { x: 0, v: 0 } };
+}
+
 class Fighter {
   constructor(x, facing, colors, name) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
@@ -1783,6 +1829,7 @@ class Fighter {
     this.counterT = 0; this.exhaustT = 0; this.stepPhase = 0; this.blockShakeT = 0;
     this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0;
     this.drawT = 0; this.eyeYaw = 0; this.eyePitch = 0;
+    this.mv = 0; this.sp = newSprings();
     this.prevTip = new THREE.Vector3(); this.curTip = new THREE.Vector3();
     this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.bladeVel = new THREE.Vector3(); this.bladeSpeed = 0; this.tipInit = false;
@@ -1826,9 +1873,11 @@ class Fighter {
     this.landT = 0; this.flashT = 0; this.atk = null; this.comboStep = 0; this.buffer = null; this.bufferT = 0;
     this.staggerT = 0; this.dodgeT = 0; this.invulnT = 0; this.counterT = 0; this.exhaustT = 0;
     this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0; this.drawT = 0;
+    this.mv = 0; this.sp = newSprings();
     this.trailPts.length = 0; this.bladeSpeed = 0; this.tipInit = false; this.bladeVel.set(0, 0, 0);
     this.zone = null;
-    if (this.rig) { this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
+    returnSword(this.rig);
+    if (this.rig) { this.rig.fall.position.y = 0; this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
     this.resetRigPose();
     this.syncRig();
   }
@@ -2012,6 +2061,8 @@ class Fighter {
         showCombo('GUARD BREAK!', '#f43f5e');
         return { result: 'guardbreak', dmg: 0 };
       }
+      this.sp.lean.v -= atk.guardBreak ? 3 : 1.6;
+      attacker.sp.lean.v -= parried ? 3.5 : 1.2;
       if (parried) {
         // PERFECT PARRY — the attacker is thrown off balance, you get a free window
         Sound.parry(); spawnSparks(wp.x, wp.y, wp.z, 26);
@@ -2048,6 +2099,10 @@ class Fighter {
     this.vx = (atk.dirX === undefined ? attacker.facing : atk.dirX) * (atk.poise >= 3 ? 4.2 : 2.6);
     if (!this.onGround) this.vy = 2;
     this.flashT = 0.16;
+    const force = atk.poise >= 3 ? 1.6 : 1;
+    this.sp.lean.v -= (zone === 'legs' ? -2 : 3.2) * force;
+    this.sp.side.v += 2.2 * force;
+    this.sp.neck.v -= (zone === 'head' ? 9 : 4) * force;
     if (this.rig && this.rig.flashMats) {
       for (let i = 0; i < this.rig.flashMats.length; i++) this.rig.flashMats[i].emissive.setRGB(0.55, 0.06, 0.04);
     }
@@ -2072,9 +2127,9 @@ class Fighter {
     Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
     if (attacker.combo >= 2) showCombo(comboRank(attacker.combo) + ' RANK · ' + attacker.combo + ' HIT', attacker.combo >= 4 ? '#fbbf24' : '#22d3ee');
     if (this.hp <= 0) {
-      this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
+      this.sp.fall.v = 2.6; this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
       Sound.ko(); Game.shake(0.22);
-      startCinematic('ko', this.x);
+      startCinematic('ko', this.x, this.facing);
       spawnBlood(this.x, 1.0, 0, attacker.facing, 130, 6);
       splat(this.x + attacker.facing * 0.8, 0, 1.1); splat(this.x - attacker.facing * 0.5, rand(-0.6, 0.6), 0.7);
     }
@@ -2174,7 +2229,13 @@ class Fighter {
       case 'victory':
         if (this.stateT > 2.2) { this.state = 'idle'; this.stateT = 0; }
         break;
-      case 'ko': this.koRot = clamp(this.koRot + dt * 4.4, 0, Math.PI / 2 - 0.08); break;
+      case 'ko': {
+        const f = this.sp.fall, floor = Math.PI / 2 - 0.08;
+        f.v += (1 + 9 * Math.sin(this.koRot)) * dt;           // topples faster as it tips
+        this.koRot += f.v * dt;
+        if (this.koRot >= floor) { this.koRot = floor; f.v = f.v > 1.2 ? -f.v * 0.22 : 0; }
+        break;
+      }
     }
 
     // footsteps
@@ -2187,6 +2248,7 @@ class Fighter {
     if (!this.onGround || this.y > 0) {
       this.vy -= 20 * dt; this.y += this.vy * dt;
       if (this.y <= 0) {
+        this.sp.lean.v += Math.min(2.5, -this.vy * 0.3); this.sp.cloth.v += 3;
         this.y = 0; this.vy = 0; this.onGround = true; this.landT = 0.22;
         for (let i = 0; i < 10; i++) {
           spawnP(this.x + rand(-0.18, 0.18), 0.03, rand(-0.16, 0.16),
@@ -2196,7 +2258,10 @@ class Fighter {
         if (this.state === 'jump') this.state = 'idle';
       }
     }
-    this.x += this.vx * dt;
+    if ((this.state === 'walk' || this.state === 'idle') && this.onGround) {
+      this.mv += (this.vx - this.mv) * Math.min(1, dt * (this.vx ? 14 : 22));
+    } else this.mv = this.vx;
+    this.x += this.mv * dt;
     this.x = clamp(this.x, -8.5, 8.5);
     // ---- gait ----
     // The stride phase advances with the distance actually covered, and the leg
@@ -2204,7 +2269,7 @@ class Fighter {
     // stationary on the ground instead of skating: at 3.4 m/s the phase rate is
     // v / (legLength * amplitude) rad/s, so one step always covers one step.
     if (this.state === 'walk') {
-      const speed = Math.abs(this.vx);
+      const speed = Math.abs(this.mv);
       if (speed > 0.05) {
         // one stride (2 * AX metres per step) per phase cycle keeps feet planted
         const omega = (Math.PI * speed) / (2 * GAIT.AX);
@@ -2418,6 +2483,7 @@ if (webglOK) {
   Game.enemy = new Fighter(2.2, -1, { skin: 0xd9a273, kimono: 0x5a1219, hakama: 0x2b1216,
   obi: 0x8f7a4a, hair: 0x100c0a, ring: 0xf43f5e }, 'RONIN');
   Game.ai = new AI(Game.enemy, 'normal');
+  linearizeColors(scene);
   resizeRenderer();
 }
 
@@ -2611,11 +2677,13 @@ function endRound(winner) {
   if (champ && !champ.dead && !loser.dead) champ.startVictory();
   if (winner === 'player') Game.pWins++; else Game.eWins++;
   updateWins();
-  announce(winner === 'player' ? 'ROUND WON!' : 'ROUND LOST', winner === 'player' ? '' : 'ko', 1400);
+  const ko = Game.player.dead || Game.enemy.dead;
+  const say = () => announce(winner === 'player' ? 'ROUND WON!' : 'ROUND LOST', winner === 'player' ? '' : 'ko', 1400);
+  if (ko) setTimeout(() => { if (Game.mode === 'roundEnd') say(); }, 2200); else say();
   setTimeout(() => {
     if (Game.pWins >= 2 || Game.eWins >= 2) endMatch();
     else { Game.round++; startRound(); }
-  }, 1900);
+  }, ko ? 3600 : 1900);
 }
 function endMatch() {
   Game.mode = 'over';
@@ -2769,16 +2837,12 @@ $('btnSound').addEventListener('click', () => {
   Sound.muted = !Sound.muted; $('btnSound').textContent = Sound.muted ? '🔇' : '🔊';
   if (!Sound.muted) { Sound.ensure(); Sound.click(); }
 });
-$('btnBlood').addEventListener('click', () => {
-  bloodOn = !bloodOn; $('btnBlood').classList.toggle('off', !bloodOn);
-  if (!bloodOn) vignette.style.opacity = 0;
-  Sound.ensure(); Sound.click();
-});
 function showStats() {
   const rec = store.get('bladeDuel', { w: 0, l: 0 });
   if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
 }
 try { showStats(); } catch (e) { console.warn('stats unavailable', e); }
+try { loadSettings(); applySettings(); } catch (e) { console.warn('settings load', e); }
 try { syncSettingsUI(); } catch (e) { console.warn('settings ui', e); }
 
 /* ================= Pose / animation =================
@@ -2888,6 +2952,35 @@ function mixPose(a, b, q) {
   }
   return out;
 }
+/* the hand opens as the body goes down: the katana falls on its own */
+function dropSword(f, down, dt) {
+  const r = f.rig, sw = r.sword;
+  if (!r.drop) {
+    if (down < 0.3) return;
+    r.group.updateMatrixWorld(true);
+    r.drop = { pos: sw.position.clone(), quat: sw.quaternion.clone(), vy: 0.6, vx: -f.facing * 0.5, landed: false,
+      flat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rand(-0.6, 0.6) + (f.facing > 0 ? 0 : Math.PI), 0)) };
+    scene.attach(sw);
+  }
+  const d = r.drop;
+  if (d.landed) return;
+  d.vy -= 9.8 * dt;
+  sw.position.y += d.vy * dt; sw.position.x += d.vx * dt;
+  sw.position.z += (0.55 - sw.position.z) * Math.min(1, dt * 3);   // lands beside the body
+  sw.quaternion.slerp(d.flat, Math.min(1, dt * 5));
+  if (sw.position.y <= 0.04) {
+    sw.position.y = 0.04;
+    if (d.vy < -1.2) { d.vy = -d.vy * 0.25; d.vx *= 0.5; Sound.clang(); }
+    else { d.landed = true; sw.quaternion.copy(d.flat); }
+  }
+}
+function returnSword(r) {
+  if (!r || !r.drop) return;
+  r.handR.add(r.sword);
+  r.sword.position.copy(r.drop.pos); r.sword.quaternion.copy(r.drop.quat);
+  r.drop = null;
+}
+
 /* ribbon trail that follows the blade through the cut */
 function updateTrail(f, dt) {
   const tr = (f.ext && f.ext.trail) || (f.rig && f.rig.trail); if (!tr) return;
@@ -3088,11 +3181,22 @@ function poseFighter(f, t, dt) {
     kneeRz = lerp(-0.16, -0.5, q); kneeLz = lerp(-0.12, -0.2, q);
     shRz = lerp(1.02, 1.3, q); shLz = lerp(0.66, 1.1, q); elLz = lerp(0.95, 1.2, q);
   } else if (f.state === 'ko') {
+    /* collapse: knees give way first, then the body lands on its back and
+       the limbs sprawl. p = how far the fall has got, 0..1 */
     fallZ = f.koRot;
-    shRz = 0.55; shRx = 0.3; elRz = 0.25;
-    shLz = 0.4; shLx = -0.3; elLz = 0.35;
-    legRz = 0.22; legLz = -0.12; kneeRz = -0.3; kneeLz = -0.12;
-    torZ = 0.12; headX = 0.26; headY = 0.15;
+    const p = clamp(f.koRot / (Math.PI / 2 - 0.08), 0, 1);
+    const buckle = Math.sin(Math.PI * p);              // peaks mid-fall
+    const rest = p * p;
+    hipY = 0.95 - 0.3 * buckle;
+    torX = 0; torY = 0.12 * rest; torZ = -0.35 * buckle;
+    headX = 0.55 * rest; headY = 0.5 * rest;           // head rolls to one side
+    shRx = -1.15 * rest; shLx = 0.85 * rest;           // arms fall open
+    shRz = lerp(1.02, -0.12, rest) + 0.4 * buckle; shLz = lerp(0.66, -0.1, rest) + 0.6 * buckle;
+    elRz = lerp(0.55, 0.08, rest); elLz = lerp(0.95, 0.15, rest);
+    legRz = 0.36 * rest + 0.5 * buckle; kneeRz = -0.75 * rest - 0.8 * buckle;   // one knee stays bent
+    legLz = -0.06 * rest + 0.3 * buckle; kneeLz = -0.08 * rest - 1.0 * buckle;
+    legRx = 0.16 * rest; legLx = -0.2 * rest;
+    wristZ = 0;
   } else {
     /* ---------- idle: settle, breathe, shift weight ---------- */
     hipY = 0.95 + breathe * 0.006;
@@ -3142,6 +3246,15 @@ function poseFighter(f, t, dt) {
       e.position.y = lerp(e.position.y, home.y + f.eyePitch * 0.005, Math.min(1, dt * 12));
     }
   }
+
+  /* ---------- spring-driven follow-through ---------- */
+  const h = Math.min(dt, 1 / 60);
+  const lean = spring(f.sp.lean, 0, 120, 13, h);
+  const sideS = spring(f.sp.side, 0, 110, 11, h);
+  const neckS = spring(f.sp.neck, 0, 160, 12, h);
+  torX += clamp(lean, -0.3, 0.3); torZ -= clamp(lean * 0.6, -0.2, 0.2);
+  torY += clamp(sideS, -0.2, 0.2);
+  headX += clamp(neckS, -0.45, 0.45);
 
   /* ---------- drive the skeleton ---------- */
   const HIP_LIFT = 0.045;   // soles sit exactly on the ground plane
@@ -3199,13 +3312,33 @@ function poseFighter(f, t, dt) {
   r.kneeR.rotation.z = lerp(r.kneeR.rotation.z, kneeRz, kLeg);
   r.kneeL.rotation.z = lerp(r.kneeL.rotation.z, kneeLz, kLeg);
 
-  r.skirt.rotation.x = lerp(r.skirt.rotation.x, skirtX, Math.min(1, dt * 9));
-  r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
+  // hakama and sleeves swing on their own springs, lagging behind the body
+  r.skirt.rotation.x = spring(f.sp.cloth, skirtX, 90, 7, h);
+  r.skirt.rotation.z = clamp(-(f.mv || 0) * f.facing * 0.05 + f.sp.lean.v * 0.02, -0.22, 0.22);
+  if (r.sodeR) {
+    r.sodeR.rotation.z = spring(f.sp.drapeR, -r.shR.rotation.z * 0.75, 110, 8, h);
+    r.sodeL.rotation.z = spring(f.sp.drapeL, -r.shL.rotation.z * 0.75, 110, 8, h);
+  }
+  // soles stay parallel to the ground while the foot bears weight
+  if (r.ankleR) {
+    const grounded = f.onGround && f.state !== 'ko';
+    r.ankleR.rotation.z = grounded ? -(r.legR.rotation.z + r.kneeR.rotation.z) : 0.2;
+    r.ankleL.rotation.z = grounded ? -(r.legL.rotation.z + r.kneeL.rotation.z) : 0.2;
+  }
   // a blocked blow makes the blade judder for a moment
   if (f.blockShakeT > 0) wristZ += Math.sin(t * 0.09) * 0.22 * (f.blockShakeT / 0.2);
-  r.sword.rotation.z = lerp(r.sword.rotation.z, wristZ, f.state === 'attack' ? kAtk : Math.min(1, dt * 20));
+  if (!r.drop) r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
+  if (!r.drop) r.sword.rotation.z = lerp(r.sword.rotation.z, wristZ, f.state === 'attack' ? kAtk : Math.min(1, dt * 20));
+  //
+  //
 
   r.fall.rotation.z = f.state === 'ko' ? fallZ : lerp(r.fall.rotation.z, fallZ, k);
+  // rest the back on the gravel instead of sinking half into it
+  const down = clamp(fallZ / (Math.PI / 2 - 0.08), 0, 1);
+  r.fall.position.y = 0.14 * down * down;
+  r.blob.position.x = -0.85 * down; r.blob.scale.x = 1 + down;
+  r.ring.visible = !f.dead;
+  if (f.dead) dropSword(f, down, dt);
 
   // blade whoosh arc
   if (r.arc) {
@@ -3294,7 +3427,10 @@ function updateHUD() {
   const timerEl = $('timer');
   timerEl.textContent = Game.training ? '∞' : Math.ceil(Game.timer);
   timerEl.classList.toggle('low', !Game.training && Game.timer <= 10 && Game.mode === 'fight');
-  if (bloodOn) vignette.style.opacity = String(clamp((1 - p.hp / p.maxHp) * 0.85, 0, 0.85));
+  // red edges only when health is very low (30% or less), beating faster near death
+  const danger = clamp((0.3 - p.hp / p.maxHp) / 0.3, 0, 1);
+  const beat = Math.sin(performance.now() * (0.005 + danger * 0.004));
+  vignette.style.opacity = p.hp <= p.maxHp * 0.3 ? String(clamp(0.45 + danger * 0.45 + beat * 0.1, 0, 1)) : '0';
 }
 
 /* ================= Main loop ================= */
@@ -3303,13 +3439,14 @@ let camDist = 7; // smoothed camera distance (auto-fit)
 /* damped camera state so nothing snaps: position + look target */
 const camState = { x: 0, y: 1.62, z: 9, lx: 0, ly: 1.02, init: false };
 let cinematic = null;          // { t, dur, focus, kind }
-function startCinematic(kind, focusX) {
-  cinematic = { t: 0, dur: kind === 'ko' ? 1.35 : 1.0, focus: focusX, kind };
-  Game.timeScale = 0.45;       // slow motion on the finishing blow
+function startCinematic(kind, focusX, facing) {
+  cinematic = { t: 0, dur: kind === 'ko' ? 3.4 : 1.0, focus: focusX, facing: facing || 1, kind };
+  Game.timeScale = 0.35;       // slow motion on the finishing blow
+  Game.hitstopT = 0;           // the slow motion replaces the freeze-frame
 }
 function updateCinematic(dt) {
   if (!cinematic) return;
-  cinematic.t += dt / Math.max(0.05, Game.timeScale || 1);   // cinematic runs on real time
+  cinematic.t += dt;                       // dt here is real time, not slowed time
   if (cinematic.t >= cinematic.dur) { cinematic = null; Game.timeScale = 1; }
 }
 function loop(now) {
@@ -3393,15 +3530,17 @@ function loop(now) {
   const spreadBoost = clamp((dist2 - 1.6) * 0.6, 0, 2.4);
   cz = clamp(cz - push + spreadBoost, 5.4, 21);
 
-  // finisher: slow orbit around the fallen fighter
+  // finisher: camera drops to the ground and watches the body come down
   if (cinematic) {
     const k = clamp(cinematic.t / cinematic.dur, 0, 1);
-    const ang = -0.5 + k * 0.9;
-    const rad = 4.4 + k * 1.2;
-    cx = cinematic.focus + Math.sin(ang) * rad;
+    const narrow = (camera.aspect || 1.78) < 1;
+    const ang = -0.42 + k * 0.5;
+    const rad = (narrow ? 5.2 : 3.1) - k * 0.35;
+    const bodyX = cinematic.focus - cinematic.facing * 0.7 * Math.min(1, k * 2.2);
+    cx = bodyX + Math.sin(ang) * rad;
     cz = Math.cos(ang) * rad;
-    cy = 1.35 + Math.sin(k * Math.PI) * 0.5;
-    lookX = cinematic.focus; lookY = 0.85;
+    cy = 0.3 + k * 0.12;                        // just above the gravel
+    lookX = bodyX; lookY = 0.75 - 0.5 * Math.min(1, k * 2);
   }
 
   if (Game.shakeMag > 0.002) {

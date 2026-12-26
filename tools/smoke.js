@@ -752,7 +752,7 @@ frame(30);
 check('KO fall animates', T.Game.enemy.koRot > 0.4, 'koRot=' + T.Game.enemy.koRot.toFixed(2));
 const blood = T.parts.filter(p => p.alive && p.blood).length;
 check('blood particles spawn on KO', blood > 40, 'particles=' + blood);
-frame(140);
+frame(220);                              // the slow-motion knockout holds the round longer
 check('round advances and score updates', T.Game.round === roundBefore + 1 && T.Game.pWins === pWinsBefore + 1,
   'round ' + roundBefore + '->' + T.Game.round + ', wins ' + pWinsBefore + '->' + T.Game.pWins);
 

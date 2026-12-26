@@ -20,10 +20,9 @@ body{background:radial-gradient(1200px 600px at 50% -10%, #1e1b4b 0%, #0a0a14 60
 canvas#game{width:100%;height:100%;display:block;}
 .hidden{display:none !important;}
 
-/* Blood vignette — red pulse when the player is hurt */
+/* Low-health warning: soft red gradient closing in from the edges */
 #bloodVignette{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .25s;z-index:2;
-  box-shadow:inset 0 0 90px 30px rgba(140,8,8,.65), inset 0 0 220px 60px rgba(90,4,4,.5);
-  background:radial-gradient(ellipse at center, transparent 55%, rgba(120,6,6,.35) 100%);}
+  background:radial-gradient(ellipse at center, transparent 38%, rgba(150,8,12,.35) 68%, rgba(120,4,8,.85) 100%);}
 .webgl-error{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(10,10,20,.92);color:#fca5a5;font-size:17px;z-index:9;}
 
 /* HUD */
@@ -96,69 +95,34 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 }
 .footer-hint{position:absolute;bottom:8px;left:0;right:0;text-align:center;color:rgba(156,163,175,.8);font-size:12px;margin:0;pointer-events:none;z-index:5;text-shadow:0 1px 4px #000;}
 
-/* ================= HOME / LANDING PAGE =================
-   The 3D dojo stays visible on the right; text sits on a warm scrim. */
-.overlay.home{
-  justify-content:flex-start; align-items:center;
-  backdrop-filter:none;
-  padding:clamp(16px,4vw,72px);
-  background:
-    linear-gradient(100deg,
-      rgba(7,5,14,.97) 0%, rgba(8,6,16,.92) 28%, rgba(10,8,20,.55) 46%,
-      rgba(10,8,20,.12) 62%, rgba(10,8,20,0) 78%),
-    radial-gradient(120% 100% at 85% 45%, rgba(190,18,60,0) 40%, rgba(60,6,20,.35) 100%);
-}
-.home-wrap{width:100%;max-width:640px;}
-.home-main{position:relative;text-align:left;}
-.home-badge{
-  display:inline-block;font-size:11px;letter-spacing:.34em;font-weight:700;color:#fda4af;
-  border:1px solid rgba(244,63,94,.45);border-radius:999px;padding:6px 14px;margin-bottom:14px;
-  background:rgba(60,6,20,.35);backdrop-filter:blur(4px);
-}
-.home-title{
-  position:relative;font-family:'Orbitron',sans-serif;font-weight:900;
-  font-size:clamp(38px,7.2vw,80px);line-height:.94;margin:0 0 8px;letter-spacing:.01em;
-  text-shadow:0 10px 46px rgba(0,0,0,.85);
-}
-.home-title em{font-style:normal;color:#e11d48;text-shadow:0 0 34px rgba(225,29,72,.55);}
-.home-ver{
-  display:inline-block;margin-left:12px;vertical-align:super;font-size:.3em;letter-spacing:.08em;
-  color:#fbbf24;border:1px solid rgba(251,191,36,.55);border-radius:8px;padding:3px 9px;
-  text-shadow:none;background:rgba(120,53,15,.25);
-}
-.home-sub{font-size:clamp(13px,1.7vw,16px);letter-spacing:.28em;color:#fca5a5;margin:6px 0 0;}
-.home-lede{
-  position:relative;color:#cbd5e1;font-size:clamp(15px,2vw,18px);line-height:1.55;
-  margin:16px 0 22px;max-width:44ch;
-}
-.home-diff{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap;}
-.diff-label{font-size:11px;letter-spacing:.28em;font-weight:700;color:#94a3b8;}
-.home-diff .difficulty{margin:0;}
-.btn-home{
-  max-width:420px;padding:17px;font-size:17px;
-  background:linear-gradient(90deg,#be123c,#e11d48 45%,#f59e0b);
-  color:#1a0a0e;box-shadow:0 12px 34px rgba(225,29,72,.4);
-  letter-spacing:.12em;
-}
-.btn-home:hover{filter:brightness(1.08);transform:translateY(-2px);}
-.home-enter{max-width:420px;text-align:center;font-size:13px;color:#94a3b8;margin:10px 0 0;}
-.home-controls{max-width:420px;margin:22px 0 0;opacity:.9;}
+/* ================= HOME =================
+   One compact column on the left; the 3D arena stays visible. */
+.overlay.home{justify-content:flex-start;overflow:auto;backdrop-filter:none;padding:clamp(16px,5vw,80px);
+  background:linear-gradient(90deg,rgba(7,5,14,.82) 0%,rgba(7,5,14,.55) 32%,rgba(7,5,14,0) 58%);}
+.home-main{width:100%;max-width:340px;margin:auto 0;text-align:left;}
+.home-title{font-family:'Orbitron',sans-serif;font-weight:900;font-size:clamp(34px,4.6vw,54px);line-height:1;margin:0;white-space:nowrap;}
+.home-title em{font-style:normal;color:#f43f5e;}
+.home-lede{color:#cbd5e1;font-size:17px;margin:10px 0 26px;}
+.home-row{margin-bottom:14px;}
+.diff-label{display:block;font-size:13px;font-weight:700;color:#94a3b8;margin-bottom:6px;}
+.home-row .difficulty{margin:0;gap:4px;padding:4px;border-radius:12px;background:rgba(10,8,18,.6);}
+.btn-home{margin-top:24px;padding:16px;font-size:18px;}
 @media (max-width:820px){
-  .overlay.home{
-    align-items:flex-start;justify-content:center;overflow:auto;padding-top:64px;
-    background:linear-gradient(180deg,rgba(7,5,14,.9) 0%,rgba(8,6,16,.95) 55%,rgba(8,6,16,.99) 100%);
-  }
-  .home-main{text-align:center;}
-    .home-diff{justify-content:center;}
-  .home-lede{margin-left:auto;margin-right:auto;}
-  .btn-home,.home-enter,.home-controls{margin-left:auto;margin-right:auto;}
-  .home-controls{text-align:left;}
+  .overlay.home{justify-content:center;align-items:flex-start;padding:64px 20px 20px;
+    background:linear-gradient(180deg,rgba(7,5,14,.25) 0%,rgba(7,5,14,.6) 45%,rgba(7,5,14,.9) 100%);}
+  .home-main{margin:auto 0 0;text-align:center;}
 }
-@media (max-height:620px) and (min-width:821px){
-  .home-controls{display:none;}
-  .home-lede{margin-bottom:14px;}
-  .btn-home{padding:13px;}
+/* short landscape screens */
+@media (max-height:500px){
+  .overlay.home{padding-top:12px;padding-bottom:12px;}
+  .home-title{font-size:30px;}
+  .home-lede,.home-row .diff-label{display:none;}
+  .home-row{margin-top:8px;margin-bottom:0;}
+  .btn-home{margin-top:10px;padding:11px;}
 }
+/* home screen: hide in-game chrome */
+#app:has(#menu:not(.hidden)) :is(.logo,#btnPause,.footer-hint,.touch-controls){display:none;}
+#app:has(#menu:not(.hidden)) .topbar{justify-content:flex-end;}
 
 /* ================= CINEMATIC FILM LAYER ================= */
 #grade{position:absolute;inset:0;pointer-events:none;z-index:1;
@@ -236,11 +200,6 @@ button:focus-visible,.diff-btn:focus-visible{outline:2px solid var(--cyan);outli
 .exit-panel .tagline{margin-bottom:18px;}
 .pause-hint{margin:16px 0 0;font-size:12px;color:#64748b;letter-spacing:.06em;}
 .pause-hint kbd{font-size:10px;}
-.home-title{display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
-.home-crest{width:.62em;height:.62em;border-radius:50%;flex:0 0 auto;
-  border:2px solid rgba(251,191,36,.85);position:relative;box-shadow:0 0 22px rgba(251,191,36,.35);}
-.home-crest::before{content:"";position:absolute;inset:22%;background:#fbbf24;transform:rotate(45deg);border-radius:2px;}
-@media (max-width:820px){.home-title{justify-content:center;gap:10px;}.home-crest{display:none;}}
 .touch-controls{z-index:6;}
 
 /* impact pulse on a clean hit */
@@ -304,9 +263,6 @@ button:focus-visible,.diff-btn:focus-visible{outline:2px solid var(--cyan);outli
 .announce{text-shadow:0 2px 18px rgba(0,0,0,.85), 0 0 46px rgba(255,255,255,.25);letter-spacing:.14em;}
 .announce.ko{text-shadow:0 2px 18px rgba(0,0,0,.85), 0 0 56px rgba(244,63,94,.65);}
 .combo{text-shadow:0 2px 12px rgba(0,0,0,.8), 0 0 22px rgba(251,191,36,.45);font-size:20px;}
-.home-title{text-shadow:0 4px 26px rgba(0,0,0,.85);}
-.home-title em{text-shadow:0 0 34px rgba(34,211,238,.4);}
-.home-ver{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);color:#cbd5e1;}
 @media (max-width:640px){
   .pause-panel,.exit-panel{padding:24px 18px;}
   .panel{border-radius:16px;}
@@ -328,7 +284,8 @@ button:focus-visible,.diff-btn:focus-visible{outline:2px solid var(--cyan);outli
 .slider::-moz-range-thumb{width:15px;height:15px;border:none;border-radius:50%;background:#7dd3fc;cursor:pointer;}
 .set-note{font-size:12px;color:#64748b;margin:16px 0 18px;line-height:1.5;}
 .diff-btn small{display:block;font-size:9px;letter-spacing:.04em;opacity:.6;margin-top:2px;}
-#modes .diff-btn{max-width:180px;}
+.home-row .diff-btn{max-width:none;font-size:11px;box-shadow:none;border-color:transparent;background:transparent;}
+.home-row .diff-btn.active{background:#f1f5f9;color:#111018;border-color:#f1f5f9;}
 @media (max-width:640px){
   .set-row{flex-direction:column;align-items:flex-start;gap:8px;}
   .slider{width:100%;}
