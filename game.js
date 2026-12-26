@@ -1,4 +1,4 @@
-/* BLADE DUEL 3D — realistic 3D sword fighting game (player vs AI)
+/* THE LAST WAR — realistic 3D samurai combat game (player vs AI)
    Three.js (vendored locally) + WebAudio. Blood effects, dynamic ground splatter,
    procedural 3D samurai rigs. No build step. Vercel-ready static site. */
 'use strict';
