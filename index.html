@@ -135,6 +135,11 @@
           </div>
 
           <div class="set-row">
+            <span class="set-label">Asset pack</span>
+            <span id="assetStatus" class="asset-status">checking…</span>
+          </div>
+
+          <div class="set-row">
             <span class="set-label">Weather</span>
             <div class="seg" id="setWeather">
               <button data-weather="auto" class="active">AUTO</button>
@@ -164,6 +169,9 @@
             </div>
           </div>
 
+          <p class="set-note" id="assetNote">Drop licensed glTF/GLB files into <code>assets/</code> and list them in
+            <code>assets/manifest.json</code> to swap in real characters, katana and clips. Without them the game uses its
+            procedural rig — <a href="ASSET_CREDITS.md" target="_blank" rel="noopener">see the asset credits</a>.</p>
           <p class="set-note">Settings are saved on this device. Quality below HIGH reduces shadow resolution and effect density — useful on phones.</p>
           <button id="btnCloseSettings" class="btn-primary">DONE</button>
         </div>
@@ -247,6 +255,10 @@
 </div>
 
 <script src="three.min.js"></script>
+<!-- glTF loading (MIT, from three.js r128 - same revision as the core above) -->
+<script src="vendor/GLTFLoader.js"></script>
+<script src="vendor/DRACOLoader.js"></script>
+<script src="vendor/SkeletonUtils.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

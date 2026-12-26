@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "_comment": "Asset pack manifest. Files are NOT bundled with this repository (see ASSET_CREDITS.md). Drop licensed .glb files into assets/ and list them here; the game picks them up at boot. An empty models block means the procedural rig is used.",
+  "_format": {
+    "models": {
+      "<role>": {
+        "file": "assets/<path>.glb",
+        "type": "character | weapon | environment",
+        "height": 1.78,
+        "yaw": -1.5707963,
+        "license": "CC0-1.0 | CC-BY-4.0 | ...",
+        "source": "https://...",
+        "author": "name"
+      }
+    },
+    "rigs": { "player": "<role>", "enemy": "<role>" },
+    "weapon": { "slot": "handR", "hiltOffset": [0, 0, 0], "bladeLength": 0.72 }
+  },
+  "rigs": {},
+  "models": {},
+  "weapon": null
+}

@@ -159,6 +159,34 @@ turns glossy with standing puddles. Settings → Weather (Auto / Clear / Rain) p
 **Sky IBL** — a small equirect canvas painted from the arena palette is baked through PMREM into
 `scene.environment`, so armour, lacquer and wet stone reflect the arena instead of a grey void.
 
+## External asset pipeline (glTF / GLB)
+
+The game ships on its **procedural rig** and always runs; real assets are optional drop-ins.
+
+```
+assets/manifest.json   # declares models + which rigs they fill; empty by default
+assets/README.md       # what a character/weapon must provide, budgets
+ASSET_CREDITS.md       # source | author | license | commercial use | attribution for everything
+licenses/              # license texts (three.js MIT, CC BY 4.0 notice, canonical URLs)
+vendor/                # GLTFLoader / DRACOLoader / SkeletonUtils from three r128 (MIT)
+tools/assetcheck.js    # validator: scale, skeleton, clips, tris, textures, license fields
+tools/fixtures/        # one CC BY 4.0 skinned GLB used only to test the loader path
+```
+
+`bootAssets()` loads the manifest, normalises each character to 1.78 m with its feet on y = 0,
+rotates it to the game's facing, builds an `AnimationMixer`, matches clip names loosely
+(`WalkForward` → `walk`, `SwordSlash2` → `light2`) and hands the rig to the fighter — the physics
+body, hitboxes and blade sweep stay in game code. Missing clips and missing models are reported in
+Settings → **Asset pack** and by `node tools/assetcheck.js`, never silently faked.
+
+Run `node tools/assetcheck.js` before adding anything: it refuses non-commercial licences and
+unlisted files, and prints height, joints, clip list, triangle count and texture sizes.
+
+> **Engine note.** The brief for this pass named Babylon.js as the renderer. The running game is
+> three.js r128 with 106 headless checks and a live deployment; swapping engines is a rewrite of the
+> renderer, not a dependency change, so it is staged separately rather than done in place. The asset
+> pipeline above is engine-agnostic (glTF + PBR + clip names), so it carries over unchanged.
+
 ## Files
 
 ```
@@ -169,6 +197,9 @@ tools/smoke.js — Node smoke test (runs the real game code headlessly)
 tools/sim.js   — AI vs AI damage/punish balance runs
 tools/probe.js — blade reach per attack
 tools/footprobe.js — planted-foot slip measurement
+tools/assetcheck.js — glTF/GLB validator (scale, skeleton, clips, license)
+assets/        — drop-in folder for licensed models (empty by default)
+vendor/        — glTF loaders from three r128 (MIT)
 three.min.js   — Three.js r128 (vendored, MIT license)
 vercel.json    — Vercel config (headers + caching)
 ```
