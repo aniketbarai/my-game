@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -1373,6 +1373,60 @@ check('both visible at maximum arena separation',
   })());
   check('wet-ground slip friction, cold breath, and lantern flicker are wired',
     /slipK/.test(src) && /breathT/.test(src) && /const flick =/.test(src));
+}
+
+/* ---------------- 18. physics & combat architecture ---------------- */
+{
+  check('collision layers and physics materials are defined',
+    T.PHYS_LAYERS.PLAYER !== T.PHYS_LAYERS.ENEMY &&
+    T.PHYS_MATS.wet.friction < T.PHYS_MATS.packed.friction &&
+    T.PHYS_MATS.stone.restitution > T.PHYS_MATS.gravel.restitution);
+  check('fixed-timestep accumulator executes deterministic substeps', (() => {
+    const s0 = T.Physics.steps;
+    T.Physics.acc = 0;
+    const ran = T.Physics.stepAccumulator(0.05, () => {});
+    return ran === 3 && T.Physics.steps === s0 + 3;
+  })());
+  check('terrain sampler detects dohyo, stone path, wet rain, and outer slope', (() => {
+    const rain0 = T.Weather.rain;
+    T.Weather.rain = 0;
+    const dohyo = T.Physics.sampleGround(0, 0);
+    const stone = T.Physics.sampleGround(0, -4);
+    const mound = T.Physics.sampleGround(8.0, 0);
+    T.Weather.rain = 0.8;
+    const wet = T.Physics.sampleGround(0, 0);
+    T.Weather.rain = rain0;
+    return dohyo.surface === 'packed' && stone.surface === 'stone' &&
+           mound.y > 0 && mound.slope > 0 && wet.surface === 'wet';
+  })());
+  check('articulated KO ragdoll triggers, updates limb constraints, and resets cleanly', (() => {
+    const p = T.Game.player;
+    p.reset(0, 1);
+    T.Physics.triggerRagdoll(p, 3.0, 1);
+    for (let i = 0; i < 30; i++) T.Physics.stepRagdoll(p, 1 / 60);
+    const moved = p.ragdoll.active && p.koRot > 0.3 && Math.abs(p.ragdoll.armR.rx) > 0.1;
+    p.reset(-2.2, 1);
+    return moved && !p.ragdoll.active;
+  })());
+  check('breakable barrels shatter into tumbling debris and reset cleanly', (() => {
+    T.Breakables.reset();
+    const ok = T.Breakables.items.length >= 4 && T.Breakables.shatter(T.Breakables.items[0], 1);
+    const hadDebris = T.Breakables.debris.length > 0;
+    T.Breakables.update(0.1);
+    T.Breakables.reset();
+    return ok && hadDebris && T.Breakables.debris.length === 0 && !T.Breakables.items[0].broken;
+  })());
+  check('kunai projectile launches ballistically and resets cleanly', (() => {
+    T.Projectiles.reset();
+    const p = T.Game.player, e = T.Game.enemy;
+    p.reset(-2.0, 1); e.reset(3.0, -1);
+    const k = T.Projectiles.spawnKunai(p, 1);
+    const x0 = k ? k.x : 0;
+    T.Projectiles.update(0.1);
+    const moved = k && k.x > x0 + 0.5;
+    T.Projectiles.reset();
+    return moved && T.Projectiles.list.length === 0;
+  })());
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
