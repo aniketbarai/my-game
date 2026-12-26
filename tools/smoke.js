@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, Crowd, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -1427,6 +1427,37 @@ check('both visible at maximum arena separation',
     T.Projectiles.reset();
     return moved && T.Projectiles.list.length === 0;
   })());
+}
+
+/* ---------------- 19. background crowd & kinetic fight physics ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const pCount = T.Crowd.people.filter(p => p.side === 'player').length;
+  const eCount = T.Crowd.people.filter(p => p.side === 'enemy').length;
+  check('two-sided background crowd built for both fighters', pCount === 9 && eCount === 9,
+    'player=' + pCount + ' enemy=' + eCount);
+  check('player supporters clap when player leads; enemy supporters clap when opponent leads', (() => {
+    const savedMode = T.Game.mode;
+    T.Game.mode = 'fight';
+    T.Game.pWins = 0; T.Game.eWins = 0;
+    T.Crowd.boostPlayer = 0; T.Crowd.boostEnemy = 0;
+    // player leads
+    T.Game.player.hp = 90; T.Game.enemy.hp = 45;
+    for (let i = 0; i < 40; i++) T.Crowd.update(0.05, i * 50);
+    const pLeadOk = T.Crowd.lead === 'player' &&
+      T.Crowd.people.find(p => p.side === 'player').excite >
+      T.Crowd.people.find(p => p.side === 'enemy').excite;
+    // opponent leads
+    T.Game.player.hp = 40; T.Game.enemy.hp = 92;
+    for (let i = 0; i < 40; i++) T.Crowd.update(0.05, 2000 + i * 50);
+    const eLeadOk = T.Crowd.lead === 'enemy' &&
+      T.Crowd.people.find(p => p.side === 'enemy').excite >
+      T.Crowd.people.find(p => p.side === 'player').excite;
+    T.Game.mode = savedMode;
+    return pLeadOk && eLeadOk;
+  })());
+  check('stereo palm clap audio, kinetic guard-drain, and corner recoil are wired',
+    /clap\(x, vol\)/.test(src) && /momBonus/.test(src) && /spdFactor/.test(src) && /this\.vx = -this\.vx \* 0\.28/.test(src));
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');

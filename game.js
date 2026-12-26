@@ -150,6 +150,28 @@ const Sound = {
       else this.noise(0.055, rand(0.045, 0.065), rand(650, 1180), rand(1.1, 1.6));
     }
   },
+  // realistic layered palm clap for cheering crowd supporters
+  clap(x, vol) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const dest = this.destFor(x, 'sfx');
+    if (!dest) return;
+    const dur = 0.055;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 2.2);
+      d[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.value = rand(1050, 1650); bp.Q.value = rand(1.1, 1.8);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(vol || 0.06, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(bp).connect(g).connect(dest);
+    src.start(t);
+  },
   armor() { this.noise(0.07, 0.05, rand(2100, 2700), 2.2); },
   // saya (scabbard) mouth: the blade slides out, then rings free
   draw() {
@@ -2650,6 +2672,153 @@ const Projectiles = {
   }
 };
 
+/* ================= Background Crowd (Two-Sided Dynamic Supporters) =================
+   Player supporters gather on the left (indigo/navy/gold). Opponent supporters
+   gather on the right (crimson/charcoal/amber). Whoever holds the lead or lands
+   a big parry/guard-break/KO gets enthusiastic clapping, bounce, and stereo applause. */
+const Crowd = {
+  people: [],
+  lead: 'even',         // 'player' | 'enemy' | 'even'
+  boostPlayer: 0,
+  boostEnemy: 0,
+  clapT: 0,
+  init() {
+    if (!webglOK || !scene) return;
+    const playerRobes = [0x1f3557, 0x26416b, 0x2c4a6e, 0x1a2a44];
+    const enemyRobes  = [0x5c1a20, 0x6e2323, 0x3b1e22, 0x4d1d1f];
+    const skinTones   = [0xe0b18e, 0xd49f79, 0xe6bb9a, 0xc8926d];
+    const hairMat     = new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.85 });
+    const hatMat      = new THREE.MeshStandardMaterial({ color: 0x9e7d47, roughness: 0.92 });
+    const obiP        = new THREE.MeshStandardMaterial({ color: 0xc29b4a, roughness: 0.88 });
+    const obiE        = new THREE.MeshStandardMaterial({ color: 0x9a5b32, roughness: 0.88 });
+    const pantsMat    = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.95 });
+
+    const bodyGeo = new THREE.CylinderGeometry(0.145, 0.21, 0.82, 10);
+    const legGeo  = new THREE.CylinderGeometry(0.15, 0.19, 0.56, 10);
+    const headGeo = new THREE.SphereGeometry(0.115, 12, 10);
+    const hatGeo  = new THREE.ConeGeometry(0.28, 0.13, 12);
+    const armGeo  = new THREE.CylinderGeometry(0.038, 0.032, 0.38, 8);
+    const handGeo = new THREE.SphereGeometry(0.042, 8, 6);
+
+    const spawnSide = (side, count) => {
+      const palette = side === 'player' ? playerRobes : enemyRobes;
+      const obiMat  = side === 'player' ? obiP : obiE;
+      const sign    = side === 'player' ? -1 : 1;
+      for (let i = 0; i < count; i++) {
+        const row = i >= 5 ? 1 : 0;
+        const idx = row ? i - 5 : i;
+        const cols = row ? 4 : 5;
+        const baseX = sign * (1.85 + idx * 1.18 + rand(-0.18, 0.18) + (row ? 0.45 : 0));
+        const baseZ = -4.7 - row * 1.15 + rand(-0.25, 0.25);
+        const scale = rand(0.92, 1.07);
+        const g = new THREE.Group();
+        const robeMat = new THREE.MeshStandardMaterial({ color: palette[i % palette.length], roughness: 0.92 });
+        const skinMat = new THREE.MeshStandardMaterial({ color: skinTones[i % skinTones.length], roughness: 0.72 });
+
+        const legs = new THREE.Mesh(legGeo, pantsMat);
+        legs.position.y = 0.28; legs.castShadow = true; g.add(legs);
+        const torso = new THREE.Group(); torso.position.y = 0.58; g.add(torso);
+        const body = new THREE.Mesh(bodyGeo, robeMat);
+        body.position.y = 0.38; body.castShadow = true; torso.add(body);
+        const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.17, 0.12, 10), obiMat);
+        sash.position.y = 0.06; torso.add(sash);
+
+        const head = new THREE.Mesh(headGeo, skinMat);
+        head.position.y = 0.92; head.castShadow = true; torso.add(head);
+        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.118, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+        hair.position.set(0, 0.935, 0); torso.add(hair);
+        if (i % 5 === 1 || i % 5 === 3) {
+          // traditional straw kasa hat for varied silhouettes
+          const hat = new THREE.Mesh(hatGeo, hatMat);
+          hat.position.y = 1.04; hat.castShadow = true; torso.add(hat);
+        }
+
+        // hinged clapping arms
+        const makeArm = (s) => {
+          const pv = new THREE.Group();
+          pv.position.set(s * 0.18, 0.66, 0.04);
+          const limb = new THREE.Mesh(armGeo, robeMat);
+          limb.position.y = -0.17; pv.add(limb);
+          const hand = new THREE.Mesh(handGeo, skinMat);
+          hand.position.y = -0.36; pv.add(hand);
+          torso.add(pv);
+          return pv;
+        };
+        const armL = makeArm(-1), armR = makeArm(1);
+
+        g.scale.setScalar(scale);
+        g.position.set(baseX, Physics.sampleGround(baseX, baseZ).y, baseZ);
+        // turn slightly inward to watch the duel
+        g.rotation.y = Math.atan2(-baseX * 0.45, 5.2);
+        scene.add(g);
+        this.people.push({
+          side, group: g, torso, armL, armR,
+          baseY: g.position.y, phase: rand(0, Math.PI * 2),
+          tempo: rand(6.8, 9.4), excite: 0
+        });
+      }
+    };
+    this.people = [];
+    spawnSide('player', 9);
+    spawnSide('enemy', 9);
+  },
+  cheer(side, amount) {
+    if (side === 'player') this.boostPlayer = Math.max(this.boostPlayer, amount || 1.0);
+    else if (side === 'enemy') this.boostEnemy = Math.max(this.boostEnemy, amount || 1.0);
+  },
+  computeLead() {
+    const p = Game.player, e = Game.enemy;
+    if (!p || !e) return 'even';
+    const scoreP = p.hp + (Game.pWins || 0) * 18 + (this.boostPlayer * 22);
+    const scoreE = e.hp + (Game.eWins || 0) * 18 + (this.boostEnemy * 22);
+    const diff = scoreP - scoreE;
+    if (diff > 6) return 'player';
+    if (diff < -6) return 'enemy';
+    return 'even';
+  },
+  update(dt, now) {
+    if (!this.people.length) return;
+    this.boostPlayer = Math.max(0, this.boostPlayer - dt * 0.55);
+    this.boostEnemy  = Math.max(0, this.boostEnemy - dt * 0.55);
+    const live = Game.mode === 'fight' || Game.mode === 'roundEnd' || Game.mode === 'over';
+    this.lead = live ? this.computeLead() : 'even';
+
+    const tSec = now * 0.001;
+    for (let i = 0; i < this.people.length; i++) {
+      const sp = this.people[i];
+      const boost = sp.side === 'player' ? this.boostPlayer : this.boostEnemy;
+      const isLeading = this.lead === sp.side;
+      const target = !live ? 0.06 : isLeading ? clamp(0.85 + boost * 0.4, 0, 1.25) : (this.lead === 'even' ? 0.22 : 0.04) + boost * 0.6;
+      sp.excite += (target - sp.excite) * Math.min(1, dt * 4.5);
+
+      const clapWave = Math.sin(tSec * sp.tempo * (0.75 + sp.excite * 0.5) + sp.phase);
+      const clapAmt  = Math.max(0, clapWave) * clamp(sp.excite, 0, 1);
+
+      // raise arms forward and bring hands together to clap
+      sp.armL.rotation.x = lerp(-0.12, -1.22, Math.min(1, sp.excite * 1.15));
+      sp.armR.rotation.x = lerp(-0.12, -1.22, Math.min(1, sp.excite * 1.15));
+      sp.armL.rotation.z = lerp(-0.08, -0.52 + clapAmt * 0.50, Math.min(1, sp.excite * 1.1));
+      sp.armR.rotation.z = lerp(0.08,   0.52 - clapAmt * 0.50, Math.min(1, sp.excite * 1.1));
+
+      // energetic torso bounce + forward lean when supporting side leads
+      const bounce = Math.abs(Math.sin(tSec * sp.tempo * 0.5 + sp.phase)) * 0.055 * sp.excite;
+      sp.group.position.y = sp.baseY + bounce;
+      sp.torso.rotation.x = 0.05 * Math.sin(tSec * 1.6 + sp.phase) + 0.14 * clamp(sp.excite, 0, 1);
+    }
+
+    // subtle stereo-panned crowd clapping audio during active lead / cheers
+    if (live && this.lead !== 'even') {
+      this.clapT -= dt;
+      if (this.clapT <= 0) {
+        const boost = this.lead === 'player' ? this.boostPlayer : this.boostEnemy;
+        this.clapT = rand(0.09, 0.19) / (1 + Math.min(0.6, boost * 0.4));
+        const panX = this.lead === 'player' ? -3.4 : 3.4;
+        Sound.clap(panX + rand(-0.8, 0.8), 0.045 + Math.min(0.05, boost * 0.04));
+      }
+    }
+  }
+};
+
 class Fighter {
   constructor(x, facing, colors, name) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
@@ -2954,14 +3123,17 @@ class Fighter {
     const parried = this.blocking && guardMatch && (Game.time - this.blockStart) < 0.18;
 
     if (this.blocking && guardMatch && this.stamina > 0) {
-      this.stamina = Math.max(0, this.stamina - (atk.guardBreak ? 42 : 15));
-      this.vx = attacker.facing * (atk.guardBreak ? 2.4 : 1.5);
+      // real kinetic momentum: a charging/fast swing drains more guard stamina than a static tap
+      const momBonus = Math.min(18, Math.abs(attacker.vx || 0) * 2.2 + ((atk.speed || 0) > 12 ? 6 : 0));
+      this.stamina = Math.max(0, this.stamina - ((atk.guardBreak ? 42 : 15) + momBonus));
+      this.vx = attacker.facing * ((atk.guardBreak ? 2.4 : 1.5) + momBonus * 0.08);
       if (this.stamina <= 0) {
         // GUARD BREAK — the arms give way and the body is wide open
         this.blocking = false; this.state = 'stagger'; this.stateT = 0; this.staggerT = 0.75;
         this.vx = attacker.facing * 3.4;
         Sound.guardBreak(sx); spawnSparks(sx, sy, sz, 34);
         Game.shake(0.16); Game.hitstop(0.1);
+        Crowd.cheer(attacker === Game.player ? 'player' : 'enemy', 1.15);
         // counted once, by the attacker in Fighter.update - see there
         showCombo('GUARD BREAK!', '#f43f5e');
         return { result: 'guardbreak', dmg: 0 };
@@ -2976,6 +3148,7 @@ class Fighter {
         Game.shake(0.07); Game.hitstop(0.11);
         this.counterT = 1.1;
         Game.stats.parries++;
+        Crowd.cheer(this === Game.player ? 'player' : 'enemy', 1.2);
         if (this === Game.enemy && Game.ai && Game.ai.stats) Game.ai.stats.parries++;   // a real parry, not an attempt
         showCombo('PERFECT PARRY — COUNTER!', '#fbbf24');
         return { result: 'parry', dmg: 0 };
@@ -3002,10 +3175,12 @@ class Fighter {
     const zoneStagger = zone === 'head' ? 1.4 : (zone === 'legs' ? 1.2 : 1);
     this.staggerT = (atk.stagger || 0.2) * zoneStagger;
     if (zone === 'legs') this.stepPhase += Math.PI;         // the knee gives
-    this.vx = (atk.dirX === undefined ? attacker.facing : atk.dirX) * (atk.push || (atk.poise >= 3 ? 4.2 : 2.6));
+    // kinetic energy transfer: fast sweeping blades impart stronger knockback & recoil
+    const spdFactor = atk.speed ? clamp(atk.speed / 11, 0.75, 1.45) : 1;
+    this.vx = (atk.dirX === undefined ? attacker.facing : atk.dirX) * (atk.push || (atk.poise >= 3 ? 4.2 : 2.6)) * spdFactor;
     if (!this.onGround) this.vy = 2;
     this.flashT = 0.16;
-    const force = atk.poise >= 3 ? 1.6 : 1;
+    const force = (atk.poise >= 3 ? 1.6 : 1) * spdFactor;
     this.sp.lean.v -= (zone === 'legs' ? -2 : 3.2) * force;
     this.sp.side.v += 2.2 * force;
     this.sp.neck.v -= (zone === 'head' ? 9 : 4) * force;
@@ -3016,6 +3191,7 @@ class Fighter {
       impactFlash.classList.remove('on'); void impactFlash.offsetWidth; impactFlash.classList.add('on');
     }
     const heavyHit = atk.poise >= 3 || zone === 'head';
+    if (heavyHit) Crowd.cheer(attacker === Game.player ? 'player' : 'enemy', 0.9);
     if (atk.blunt) {
       Sound.hit(sx);
       spawnDust(this.x, 12, 1.25);
@@ -3224,7 +3400,13 @@ class Fighter {
       if (Math.abs(groundInfo.slope) > 0.005) this.mv -= groundInfo.slope * 4.5 * dt;
     } else this.mv = this.vx;
     this.x += this.mv * dt;
-    this.x = clamp(this.x, -8.5, 8.5);
+    if (this.x > 8.5) {
+      this.x = 8.5;
+      if (this.vx > 1.8) { this.vx = -this.vx * 0.28; this.sp.lean.v += 1.6; spawnDust(8.35, 5, 0.8); }
+    } else if (this.x < -8.5) {
+      this.x = -8.5;
+      if (this.vx < -1.8) { this.vx = -this.vx * 0.28; this.sp.lean.v += 1.6; spawnDust(-8.35, 5, 0.8); }
+    }
     // shatter wooden barrels on heavy swings, lunges, or knockbacks
     if (this.state === 'attack' || Math.abs(this.mv) > 3.6) {
       Breakables.testImpact(this.x + this.facing * 0.45, this.y + 0.7, 0.42, this.facing);
@@ -3479,7 +3661,7 @@ const Game = {
   hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
 };
 if (webglOK) {
-  buildWorld(); initParticles(); initPetals(); initEmbers(); Weather.init(); Breakables.init(); refreshEnvironment();
+  buildWorld(); initParticles(); initPetals(); initEmbers(); Weather.init(); Breakables.init(); Crowd.init(); refreshEnvironment();
   bootAssets();
   Game.player = new Fighter(-2.2, 1, { skin: 0xe8b48c, kimono: 0x233149, hakama: 0x1a2233,
   obi: 0xb08d3f, hair: 0x14100e, ring: 0x22d3ee }, 'YOU');
@@ -3708,6 +3890,7 @@ function endRound(winner) {
   const loser = winner === 'player' ? Game.enemy : Game.player;
   if (champ && !champ.dead && !loser.dead) champ.startVictory();
   if (winner === 'player') Game.pWins++; else Game.eWins++;
+  Crowd.cheer(winner, 1.5);
   updateWins();
   const ko = Game.player.dead || Game.enemy.dead;
   const say = () => announce(winner === 'player' ? 'ROUND WON!' : 'ROUND LOST', winner === 'player' ? '' : 'ko', 1400);
@@ -4921,6 +5104,7 @@ function loop(now) {
   updatePetals(now, dt);
   updateEmbers(dt, now);
   Weather.update(dt, now);
+  Crowd.update(dt, now);
   if (scene.userData.clouds) {
     const breeze = (Weather.wind || 0.5) * (Weather.gust || 1);
     for (let i = 0; i < scene.userData.clouds.length; i++) {
