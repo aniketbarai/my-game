@@ -3169,6 +3169,7 @@ class Fighter {
 
   takeHit(dmg, attacker, atk) {
     if (this.dead) return { result: 'none' };
+    if (this.state === 'knockdown' || this.state === 'getup') return { result: 'none', dmg: 0 };
     atk = atk || ATTACKS.light1;
     const wp = new THREE.Vector3(); this.woundPos(wp);
     const sx = atk.contactX !== undefined ? atk.contactX : wp.x;
@@ -3256,6 +3257,7 @@ class Fighter {
     this.sp.neck.v -= (zone === 'head' ? 9 : 4) * force;
     if (this.hp > 0 && this.balance <= 0 && !this.dead) {
       this.state = 'knockdown'; this.stateT = 0; this.knockdownT = 0.95;
+      this.staggerT = 0; this.running = false;
       this.vy = 1.9; this.vx = this.hitDir * 3.1;
       Physics.triggerRagdoll(this, this.vx, this.hitDir);
       showCombo('KNOCKDOWN!', '#f59e0b');
@@ -3439,15 +3441,19 @@ class Fighter {
         break;
       case 'knockdown':
         this.knockdownT -= dt;
+        this.running = false;
         if (this.ragdoll && this.ragdoll.active) Physics.stepRagdoll(this, dt);
         if (this.knockdownT <= 0 && !this.dead) {
+          this.getupFromRot = this.koRot;
           this.state = 'getup'; this.stateT = 0; this.vx = 0;
           if (this.ragdoll) this.ragdoll.active = false;
         }
         break;
       case 'getup': {
+        this.running = false;
         const q = clamp(this.stateT / 0.72, 0, 1);
-        this.koRot = lerp(Math.PI / 2 - 0.08, 0, q * q * (3 - 2 * q));
+        const startRot = this.getupFromRot !== undefined ? this.getupFromRot : (Math.PI / 2 - 0.08);
+        this.koRot = lerp(startRot, 0, q * q * (3 - 2 * q));
         if (this.stateT >= 0.72) {
           this.koRot = 0; this.balance = 75; this.state = 'idle'; this.stateT = 0;
           this.invulnT = 0.22; // brief get-up grace window
@@ -3661,6 +3667,7 @@ class AI {
   update(dt, opp) {
     const f = this.f, d = this.d;
     if (f.dead || !Game.fighting) { f.setBlock(false); f.vx = 0; return; }
+    if (f.state === 'knockdown' || f.state === 'getup') { f.setBlock(false); this.defendPlan = null; return; }
     if (this.dummy || Game.training) {          // training dummy: holds ground, no guard
       f.setBlock(false); f.vx = 0;
       if (f.state === 'walk') f.state = 'idle';
@@ -3883,7 +3890,7 @@ function readPlayerInput() {
   const sprint = !!(keys['shift']) && p.stamina > 12;
   const fatigueMul = p.stamina < 30 ? (0.72 + 0.28 * (p.stamina / 30)) : 1;
   const speed = (sprint ? 5.1 : 3.4) * fatigueMul;
-  p.running = sprint && ((left && !right) || (right && !left));
+  p.running = p.canAct() && !p.blocking && p.onGround && sprint && ((left && !right) || (right && !left));
   if (p.canAct() && !p.blocking) {
     if (left && !right) { p.vx = -speed; p.state = p.onGround ? 'walk' : p.state; }
     else if (right && !left) { p.vx = speed; p.state = p.onGround ? 'walk' : p.state; }
