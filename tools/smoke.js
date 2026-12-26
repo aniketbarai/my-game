@@ -1489,4 +1489,49 @@ check('both visible at maximum arena separation',
     /return 'kick'/.test(src) && /return 'pommel'/.test(src));
 }
 
+/* ---------------- 21. human combat realism ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const p = T.Game.player, e = T.Game.enemy;
+
+  check('balance loss triggers non-lethal knockdown and recovers via getup', (() => {
+    T.Game.mode = 'fight'; T.Game.fighting = true; T.Game.ai.dummy = true;
+    p.reset(-1.0, 1); e.reset(0.5, -1);
+    e.hp = 100; e.balance = 15; e.blocking = false; e.state = 'idle';
+    const res = e.takeHit(18, p, Object.assign({}, T.ATTACKS.heavy, { zone: 'legs' }));
+    const downOk = res.result === 'hit' && e.state === 'knockdown' && e.knockdownT > 0 && !e.dead && e.hp > 0;
+    // advance through knockdown (~0.95 s) and getup (~0.72 s)
+    for (let i = 0; i < 120; i++) e.update(1 / 60, p);
+    const upOk = e.state === 'idle' && e.balance >= 75 && !e.ragdoll.active;
+    T.Game.ai.dummy = false;
+    return downOk && upOk;
+  })());
+
+  check('cutPower supports arm hit zone and blade impact angleF multiplier', (() => {
+    p.reset(-1.0, 1); p.bladeSpeed = 14;
+    const armP = p.cutPower({ zone: 'arm', tipF: 0.7, angleF: 1.0 });
+    const torsoP = p.cutPower({ zone: 'torso', tipF: 0.7, angleF: 1.0 });
+    const glanceP = p.cutPower({ zone: 'torso', tipF: 0.7, angleF: 0.84 });
+    const perpP = p.cutPower({ zone: 'torso', tipF: 0.7, angleF: 1.12 });
+    return armP > 0 && armP < torsoP && perpP > glanceP;
+  })());
+
+  check('Shift sprint, fatigue speed scaling, and sprint stamina drain are wired',
+    /this\.running && this\.state === 'walk' && Math\.abs\(this\.mv\) > 3\.8/.test(src) &&
+    /keys\['shift'\]/.test(src) &&
+    /fatigueMul/.test(src));
+
+  check('poseFighter differentiates head, arm, legs hit reactions and applies slope/stumble motion',
+    /hz === 'head'/.test(src) &&
+    /hz === 'arm'/.test(src) &&
+    /hz === 'legs'/.test(src) &&
+    /slopeLean/.test(src) &&
+    /f\.balance < 35/.test(src));
+
+  check('AI retreats on low balance, ducks high cuts, and throws kunai at long range',
+    /f\.balance < 28/.test(src) &&
+    /f\.setCrouch\(true\)/.test(src) &&
+    /Projectiles\.spawnKunai\(f\)/.test(src));
+}
+
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');

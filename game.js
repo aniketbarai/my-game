@@ -2890,6 +2890,11 @@ class Fighter {
     this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.bladeVel = new THREE.Vector3(); this.bladeSpeed = 0; this.tipInit = false;
     this.bladeBlood = 0;
+    this.balance = 100;
+    this.running = false;
+    this.knockdownT = 0;
+    this.hitZone = 'torso';
+    this.hitDir = 1;
     this.ragdoll = Physics.newRagdoll();
     this.kunaiCd = 0;
     this.rig = webglOK ? buildFighter(colors) : null;
@@ -2945,6 +2950,11 @@ class Fighter {
     this.mv = 0; this.sp = newSprings();
     this.trailPts.length = 0; this.bladeSpeed = 0; this.tipInit = false; this.bladeVel.set(0, 0, 0);
     this.bladeBlood = 0;
+    this.balance = 100;
+    this.running = false;
+    this.knockdownT = 0;
+    this.hitZone = 'torso';
+    this.hitDir = 1;
     this.ragdoll = Physics.newRagdoll();
     this.kunaiCd = 0;
     if (this.rig && this.rig.edgeMat) this.rig.edgeMat.color.setHex(0xeef3f8).convertSRGBToLinear();
@@ -2976,7 +2986,7 @@ class Fighter {
     return !this.dead && this.staggerT <= 0 && this.exhaustT <= 0 &&
       (this.state === 'idle' || this.state === 'walk' || this.state === 'crouch' || this.state === 'jump' || this.state === 'block');
   }
-  isBusy() { return this.state === 'draw' || this.state === 'victory' || this.state === 'ko'; }
+  isBusy() { return this.state === 'draw' || this.state === 'victory' || this.state === 'ko' || this.state === 'knockdown' || this.state === 'getup'; }
   /* bend down low to duck high cuts and recover stamina faster */
   setCrouch(on) {
     if (this.dead || !this.onGround || this.blocking || this.staggerT > 0 || this.exhaustT > 0) return false;
@@ -3134,7 +3144,13 @@ class Fighter {
     const px = opp.x - this.curHilt.x, py = best.y - this.curHilt.y;
     const len2 = hx * hx + hy * hy || 1e-6;
     best.tipF = clamp((px * hx + py * hy) / len2, 0, 1);
-    best.zone = best.y > 1.50 ? 'head' : (best.y < 0.92 ? 'legs' : 'torso');
+    const armHit = best.y >= 1.12 && best.y <= 1.48 && best.dist > 0.21 && opp.state === 'attack';
+    best.zone = best.y > 1.50 ? 'head' : (best.y < 0.92 ? 'legs' : (armHit ? 'arm' : 'torso'));
+    // impact angle: perpendicular edge velocity bites deeper than a flat glancing slide
+    const bLen = Math.sqrt(len2);
+    const vLen = this.bladeVel.length() || 1e-6;
+    const cosA = Math.abs((hx * this.bladeVel.x + hy * this.bladeVel.y) / (bLen * vLen));
+    best.angleF = lerp(0.84, 1.12, Math.sqrt(Math.max(0, 1 - cosA * cosA)));
     return best;
   }
   bladeCheck(opp) { return !!this.bladeContact(opp); }
@@ -3145,11 +3161,10 @@ class Fighter {
     if (spd <= CUT_MIN_SPEED) return 0;
     const speedF = clamp((spd - CUT_MIN_SPEED) / 7, 0.35, 1.0);
     const tipF = 0.78 + contact.tipF * 0.45;             // the kissaki cuts deepest
-    const zoneMul = contact.zone === 'head' ? 1.35 : (contact.zone === 'legs' ? 0.78 : 1);
-    // Three multipliers used to compound (up to 2.07x), which is why a listed
-    // 19-26 heavy landed for 40+: the nominal damage ranges were fiction.
-    // Bounded, so ATTACKS.dmg is the real number and geometry is a modifier.
-    return clamp(speedF * tipF * zoneMul, 0.3, 1.35);
+    const zoneMul = contact.zone === 'head' ? 1.35 : (contact.zone === 'legs' ? 0.78 : (contact.zone === 'arm' ? 0.86 : 1));
+    const angleF = contact.angleF || 1;
+    // Bounded, so ATTACKS.dmg stays truthful while blade geometry & angle meaningfully shape damage.
+    return clamp(speedF * tipF * zoneMul * angleF, 0.3, 1.35);
   }
 
   takeHit(dmg, attacker, atk) {
@@ -3216,24 +3231,35 @@ class Fighter {
     /* clean hit — BLOOD */
     const zone = atk.zone || 'torso';
     this.zone = zone;
+    this.hitZone = zone;
+    this.hitDir = atk.dirX === undefined ? attacker.facing : atk.dirX;
     this.contactY = atk.contactY || 1.2;
     this.hp = Math.max(0, this.hp - dmg);
     this.blocking = false;
     this.state = 'hit'; this.stateT = 0;
     this.atk = null; this.comboStep = 0;
     // where it lands decides how the body answers: head snaps the spine, legs buckle it
-    const zoneStagger = zone === 'head' ? 1.4 : (zone === 'legs' ? 1.2 : 1);
+    const zoneStagger = zone === 'head' ? 1.4 : (zone === 'legs' ? 1.2 : (zone === 'arm' ? 0.95 : 1));
     this.staggerT = (atk.stagger || 0.2) * zoneStagger;
     if (zone === 'legs') this.stepPhase += Math.PI;         // the knee gives
+    // drain centre-of-mass balance; hitting 0 while alive causes a non-lethal knockdown
+    const balLoss = (atk.poise >= 3 ? 44 : atk.poise >= 2 ? 26 : 16) * (zone === 'legs' ? 1.35 : (zone === 'head' ? 1.2 : 1));
+    this.balance = Math.max(0, (this.balance === undefined ? 100 : this.balance) - balLoss);
     // kinetic energy transfer: fast sweeping blades impart stronger knockback & recoil
     const spdFactor = atk.speed ? clamp(atk.speed / 11, 0.75, 1.45) : 1;
-    this.vx = (atk.dirX === undefined ? attacker.facing : atk.dirX) * (atk.push || (atk.poise >= 3 ? 4.2 : 2.6)) * spdFactor;
+    this.vx = this.hitDir * (atk.push || (atk.poise >= 3 ? 4.2 : 2.6)) * spdFactor;
     if (!this.onGround) this.vy = 2;
     this.flashT = 0.16;
     const force = (atk.poise >= 3 ? 1.6 : 1) * spdFactor;
-    this.sp.lean.v -= (zone === 'legs' ? -2 : 3.2) * force;
-    this.sp.side.v += 2.2 * force;
+    this.sp.lean.v -= (zone === 'legs' ? -2 : (zone === 'arm' ? 1.8 : 3.2)) * force;
+    this.sp.side.v += (zone === 'arm' ? 4.8 : 2.2) * force;
     this.sp.neck.v -= (zone === 'head' ? 9 : 4) * force;
+    if (this.hp > 0 && this.balance <= 0 && !this.dead) {
+      this.state = 'knockdown'; this.stateT = 0; this.knockdownT = 0.95;
+      this.vy = 1.9; this.vx = this.hitDir * 3.1;
+      Physics.triggerRagdoll(this, this.vx, this.hitDir);
+      showCombo('KNOCKDOWN!', '#f59e0b');
+    }
     if (this.rig && this.rig.flashMats) {
       for (let i = 0; i < this.rig.flashMats.length; i++) this.rig.flashMats[i].emissive.setRGB(0.55, 0.06, 0.04);
     }
@@ -3411,6 +3437,23 @@ class Fighter {
       case 'victory':
         if (this.stateT > 2.2) { this.state = 'idle'; this.stateT = 0; }
         break;
+      case 'knockdown':
+        this.knockdownT -= dt;
+        if (this.ragdoll && this.ragdoll.active) Physics.stepRagdoll(this, dt);
+        if (this.knockdownT <= 0 && !this.dead) {
+          this.state = 'getup'; this.stateT = 0; this.vx = 0;
+          if (this.ragdoll) this.ragdoll.active = false;
+        }
+        break;
+      case 'getup': {
+        const q = clamp(this.stateT / 0.72, 0, 1);
+        this.koRot = lerp(Math.PI / 2 - 0.08, 0, q * q * (3 - 2 * q));
+        if (this.stateT >= 0.72) {
+          this.koRot = 0; this.balance = 75; this.state = 'idle'; this.stateT = 0;
+          this.invulnT = 0.22; // brief get-up grace window
+        }
+        break;
+      }
       case 'ko': {
         if (this.ragdoll && this.ragdoll.active) {
           Physics.stepRagdoll(this, dt);
@@ -3422,6 +3465,16 @@ class Fighter {
         }
         break;
       }
+    }
+
+    // continuous sprint stamina drain & passive balance recovery
+    if (this.running && this.state === 'walk' && Math.abs(this.mv) > 3.8) {
+      this.stamina = Math.max(0, this.stamina - 14 * dt);
+      if (this.stamina < 8) this.running = false;
+    }
+    if (!this.dead && (this.state === 'idle' || this.state === 'crouch' || this.state === 'walk')) {
+      const balRegen = this.state === 'crouch' ? 28 : (this.state === 'idle' ? 22 : 14);
+      this.balance = clamp((this.balance === undefined ? 100 : this.balance) + balRegen * dt, 0, 100);
     }
 
     this.kunaiCd = Math.max(0, (this.kunaiCd || 0) - dt);
@@ -3643,13 +3696,19 @@ class AI {
       const plan = this.defendPlan; this.defendPlan = null;
       if (plan === 'parry') { f.setBlock(true, this.guardFor(oppAtk), true); this.blockT = 0.14; }   // counted when it actually parries
       else if (plan === 'block') { f.setBlock(true, this.guardFor(oppAtk)); this.blockT = 0.42; this.stats.blocks++; }
-      else if (plan === 'dodge') { if (f.startDodge()) this.stats.dodges++; }
+      else if (plan === 'dodge') {
+        if (oppAtk && oppAtk.height === 'high' && this.diff !== 'easy' && Math.random() < 0.35 && f.setCrouch(true)) {
+          this.blockT = 0.34;
+          this.stats.dodges++;
+        } else if (f.startDodge()) this.stats.dodges++;
+      }
       else if (plan === 'retreat') { f.vx = (f.x > opp.x ? 1 : -1) * 3.2; }
     }
 
-    /* ---- guard lifecycle: hold it while committed, drop it after ---- */
-    if (this.blockT > 0 && f.blocking) { f.vx = 0; return; }
+    /* ---- guard / crouch lifecycle: hold while committed, drop after ---- */
+    if (this.blockT > 0 && (f.blocking || f.state === 'crouch')) { f.vx = 0; return; }
     if (f.blocking && this.blockT <= 0) f.setBlock(false);
+    if (f.state === 'crouch' && this.blockT <= 0) f.setCrouch(false);
 
     /* ---- decide ---- */
     // never start a swing while a threat still needs an answer
@@ -3659,7 +3718,11 @@ class AI {
       const punish = this.punishT > 0 && dist < 1.5;
       const spam = this.oppAttackCount > 4 && this.aggroT > 0;   // player mashing
       if (punish && Math.random() < d.punishChance) this.plan = 'punish';
+      else if (f.balance < 28) this.plan = dist > 1.3 ? 'spacing' : 'retreat';
       else if (f.stamina < 20) this.plan = dist > 1.1 ? 'spacing' : 'retreat';
+      else if (dist > 3.8 && this.diff !== 'easy' && f.stamina > 24 && Math.random() < (this.diff === 'hard' ? 0.28 : 0.16) && Projectiles.spawnKunai(f)) {
+        this.plan = 'spacing';
+      }
       else if (dist > d.spacing + 0.6) this.plan = (Math.random() < 0.32 && f.dashCd <= 0 && f.stamina > 34) ? 'dash' : 'approach';
       else if (dist < 0.78) this.plan = Math.random() < 0.55 ? 'attack' : 'spacing';
       else this.plan = Math.random() < (spam ? d.aggro * 0.5 : d.aggro) ? 'attack' : (Math.random() < 0.5 ? 'spacing' : 'approach');
@@ -3817,17 +3880,20 @@ function readPlayerInput() {
   const right = keys['d'] || keys['arrowright'] || touch.right;
   const block = keys['k'] || keys['g'] || touch.block;
   const down = keys['s'] || keys['arrowdown'] || touch.low;
-  const speed = 3.4;
+  const sprint = !!(keys['shift']) && p.stamina > 12;
+  const fatigueMul = p.stamina < 30 ? (0.72 + 0.28 * (p.stamina / 30)) : 1;
+  const speed = (sprint ? 5.1 : 3.4) * fatigueMul;
+  p.running = sprint && ((left && !right) || (right && !left));
   if (p.canAct() && !p.blocking) {
     if (left && !right) { p.vx = -speed; p.state = p.onGround ? 'walk' : p.state; }
     else if (right && !left) { p.vx = speed; p.state = p.onGround ? 'walk' : p.state; }
-    else if (down && p.onGround) { p.vx = 0; p.setCrouch(true); }
+    else if (down && p.onGround) { p.vx = 0; p.running = false; p.setCrouch(true); }
     else {
-      p.vx = 0;
+      p.vx = 0; p.running = false;
       if (p.state === 'walk') p.state = 'idle';
       else if (p.state === 'crouch') p.setCrouch(false);
     }
-  } else if (p.blocking) p.vx = 0;
+  } else if (p.blocking) { p.vx = 0; p.running = false; }
   p.setBlock(!!block, down ? 'low' : 'high');
   if (jumpQueued) {
     if (p.jump()) { jumpQueued = false; jumpHold = 0; }
@@ -4455,14 +4521,68 @@ function poseFighter(f, t, dt) {
     headX = 0.08; headY = 0.04;
     skirtX = 0.16;
   } else if (f.state === 'hit') {
-    // recoil: head snaps back, body folds, weight drops onto the back leg
+    // distinct physical reaction by hit location: head, arm, legs, or torso
     const q = easeOut(seg(f.stateT, 0, 0.12));
-    torX = lerp(0, -0.26, q); torZ = lerp(0, 0.3, q); torY = lerp(0, -0.22, q);
-    headX = lerp(0, -0.3, q); headY = lerp(0, -0.22, q);
-    shRz = lerp(1.02, 0.55, q); shLz = lerp(0.66, 0.3, q); elLz = lerp(0.95, 1.25, q);
-    legRz = lerp(0.1, -0.22, q); legLz = lerp(-0.08, 0.18, q);
-    kneeRz = lerp(-0.16, -0.3, q);
-    hipY = lerp(0.95, 0.91, q);
+    const hz = f.hitZone || 'torso';
+    if (hz === 'head') {
+      torX = lerp(0, -0.34, q); torZ = lerp(0, 0.24, q); torY = lerp(0, -0.36, q);
+      headX = lerp(0, -0.58, q); headY = lerp(0, -0.45, q);
+      shRz = lerp(1.02, 0.48, q); shLz = lerp(0.66, 0.35, q); elLz = lerp(0.95, 1.35, q);
+      legRz = lerp(0.1, -0.26, q); legLz = lerp(-0.08, 0.22, q);
+      hipY = lerp(0.95, 0.9, q);
+    } else if (hz === 'arm') {
+      // weapon arm snaps wide and torso twists away
+      torX = lerp(0, -0.1, q); torY = lerp(0, -0.52, q); torZ = lerp(0, 0.18, q);
+      headX = lerp(0, -0.12, q); headY = lerp(0, 0.24, q);
+      shRz = lerp(1.02, 0.12, q); shRx = lerp(0.06, -0.68, q); elRz = lerp(0.55, 1.15, q);
+      shLz = lerp(0.66, 0.85, q); elLz = lerp(0.95, 1.1, q);
+      hipY = lerp(0.95, 0.92, q);
+    } else if (hz === 'legs') {
+      // knee buckles under weight, hips drop sharply
+      torX = lerp(0, 0.26, q); torZ = lerp(0, -0.16, q); torY = lerp(0, -0.18, q);
+      headX = lerp(0, 0.18, q);
+      legRz = lerp(0.1, 0.56, q); legLz = lerp(-0.08, -0.42, q);
+      kneeRz = lerp(-0.16, -0.95, q); kneeLz = lerp(-0.12, -0.65, q);
+      hipY = lerp(0.95, 0.72, q);
+    } else {
+      torX = lerp(0, -0.26, q); torZ = lerp(0, 0.3, q); torY = lerp(0, -0.22, q);
+      headX = lerp(0, -0.3, q); headY = lerp(0, -0.22, q);
+      shRz = lerp(1.02, 0.55, q); shLz = lerp(0.66, 0.3, q); elLz = lerp(0.95, 1.25, q);
+      legRz = lerp(0.1, -0.22, q); legLz = lerp(-0.08, 0.18, q);
+      kneeRz = lerp(-0.16, -0.3, q);
+      hipY = lerp(0.95, 0.91, q);
+    }
+  } else if (f.state === 'knockdown') {
+    // non-lethal knockdown fall driven by articulated ragdoll angles
+    fallZ = f.koRot;
+    const p = clamp(f.koRot / (Math.PI / 2 - 0.08), 0, 1);
+    const buckle = Math.sin(Math.PI * p);
+    const rest = p * p;
+    hipY = 0.95 - 0.32 * buckle;
+    torX = 0.1 * rest; torZ = -0.3 * buckle;
+    headX = 0.42 * rest; headY = 0.32 * rest;
+    shRx = -0.9 * rest; shLx = 0.7 * rest;
+    shRz = lerp(1.02, -0.05, rest); shLz = lerp(0.66, 0.0, rest);
+    legRz = 0.42 * rest; kneeRz = -0.82 * rest;
+    legLz = -0.08 * rest; kneeLz = -0.45 * rest;
+    if (f.ragdoll && f.ragdoll.active) {
+      const rd = f.ragdoll;
+      torX += rd.torso.rx || 0; torZ += rd.torso.rz || 0;
+      headX += rd.head.rx || 0; headY += (rd.head.rz || 0) * 0.5;
+      shRx += rd.armR.rx || 0; shLx += rd.armL.rx || 0;
+    }
+    wristZ = 0;
+  } else if (f.state === 'getup') {
+    // push up from the ground onto a bent knee, then rise back to guard
+    const q = clamp(f.stateT / 0.72, 0, 1);
+    fallZ = f.koRot;
+    const knee = Math.sin(Math.PI * q);
+    hipY = lerp(0.62, 0.95, easeOut(q));
+    torX = 0.32 * knee; torZ = -0.1 * knee;
+    headX = -0.16 * knee;
+    legRz = lerp(0.75, 0.1, q); kneeRz = lerp(-1.15, -0.16, q);
+    legLz = lerp(-0.45, -0.08, q); kneeLz = lerp(-0.65, -0.12, q);
+    shRz = lerp(0.45, 1.02, q); shLz = lerp(0.35, 0.66, q);
   } else if (f.state === 'draw') {
     /* iaido: the right hand crosses to the saya, then sweeps the blade free */
     const t0 = f.stateT;
@@ -4552,7 +4672,20 @@ function poseFighter(f, t, dt) {
 
   /* ---------- physics-ish secondary motion ---------- */
   const fwd = f.vx * f.facing;
-  torX += clamp(fwd * 0.022, -0.14, 0.14);                    // lean into motion
+  const gInfo = (typeof Physics !== 'undefined') ? Physics.sampleGround(f.x, 0) : null;
+  const slopeLean = (gInfo && gInfo.slope) ? clamp(Math.sign(f.x) * f.facing * gInfo.slope * 0.65, -0.14, 0.14) : 0;
+  torX += clamp(fwd * 0.022, -0.14, 0.14) + slopeLean;        // lean into motion and terrain slope
+  if (f.running && Math.abs(fwd) > 3.8) {                     // sprint drive: deeper forward pitch + lower hips
+    torX += 0.12;
+    hipY -= 0.035;
+  } else if (fwd < -0.1) {                                    // backward walk: cautious upright posture
+    torX += 0.05;
+  }
+  if (!f.dead && f.balance < 35 && f.state !== 'knockdown' && f.state !== 'getup') {
+    const wob = (35 - f.balance) / 35;
+    torZ += Math.sin(t * 9.5 + f.phase) * 0.12 * wob;         // unsteady stumble sway when off-balance
+    hipY -= 0.025 * wob;
+  }
   skirtX += clamp(-fwd * 0.05, -0.16, 0.16);                  // hakama drag
   if (f.landT > 0) {                                          // landing crouch
     const l = f.landT / 0.22;
