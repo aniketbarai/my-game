@@ -392,6 +392,43 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   T.Game.ai.dummy = false;
 }
 
+/* ---------------- 3j. home screen: no scrolling, complete controls ---------------- */
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8').replace(/\s+/g, ' ');
+
+  // every id the game reaches for must exist, or the UI breaks silently at runtime
+  const used = new Set();
+  const re = /\$\(\s*'([A-Za-z0-9_]+)'\s*\)|\$\(\s*\"([A-Za-z0-9_]+)\"\s*\)|getElementById\(\s*'([A-Za-z0-9_]+)'\s*\)/g;
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  let m;
+  while ((m = re.exec(src))) used.add(m[1] || m[2] || m[3]);
+  const missing = [...used].filter(id => html.indexOf('id="' + id + '"') < 0);
+  check('every element id the game uses exists in the page', missing.length === 0,
+    missing.length ? 'missing: ' + missing.slice(0, 6).join(', ') : used.size + ' ids resolved');
+
+  // no page scroll on the home screen
+  const homeRule = (css.match(/\.overlay\.home\{([^}]*)\}/) || [])[1] || '';
+  check('the home overlay never scrolls', /overflow:hidden/.test(homeRule) && !/overflow:auto/.test(homeRule),
+    homeRule.trim().slice(0, 60));
+  check('the home layout is viewport-bounded, not fixed-height content',
+    /\.home-shell\{[^}]*max-height:100%/.test(css) && /\.home-shell\{[^}]*grid-template-columns/.test(css),
+    'grid shell with max-height');
+  check('short screens compress instead of scrolling',
+    /@media\s*\(max-height:620px\)/.test(css) && /@media\s*\(max-width:880px\)/.test(css));
+
+  // the controls the game binds to are all on the home screen
+  const home = html.slice(html.indexOf('id="menu"'), html.indexOf('<!-- Settings overlay -->'));
+  check('the home screen offers opponent, arena and mode choice',
+    home.includes('data-diff="easy"') && home.includes('data-arena="sunset"') &&
+    home.includes('id="btnModeDuel"') && home.includes('id="btnModeTraining"'));
+  check('the home screen has the crest, title and start button',
+    home.includes('class="home-logo"') && /home-title[^>]*>THE LAST <em>WAR<\/em>/.test(home) &&
+    home.includes('id="btnFight"'));
+  check('the start button is styled as the primary action',
+    /\.btn-home\{[^}]*background:linear-gradient/.test(css));
+}
+
 /* ---------------- 3i. branding: The Last War ---------------- */
 {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');

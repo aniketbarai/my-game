@@ -78,39 +78,47 @@
 
       <!-- ================= HOME / LANDING PAGE ================= -->
       <div id="menu" class="overlay home">
-        <div class="home-main">
-          <img class="home-logo" src="assets/branding/hero-logo.png" alt="The Last War"
-               width="220" height="220" fetchpriority="high" />
-          <h1 class="home-title">THE LAST <em>WAR</em></h1>
-          <p class="home-lede">Draw the katana. Block, parry, and cut down the ronin.</p>
+        <div class="home-shell">
 
-          <div class="home-row">
-            <span class="diff-label">Opponent</span>
-            <div class="difficulty" id="difficulty">
-              <button data-diff="easy" class="diff-btn">Easy</button>
-              <button data-diff="normal" class="diff-btn active">Normal</button>
-              <button data-diff="hard" class="diff-btn">Hard</button>
+          <section class="home-brand">
+            <img class="home-logo" src="assets/branding/hero-logo.png" alt="The Last War"
+                 width="512" height="512" fetchpriority="high" />
+            <h1 class="home-title">THE LAST <em>WAR</em></h1>
+            <p class="home-lede">Draw the katana. Block, parry, cut down the ronin.</p>
+            <p class="stats-line" id="statsLine"></p>
+          </section>
+
+          <section class="home-panel">
+            <div class="home-row">
+              <span class="diff-label">Opponent</span>
+              <div class="difficulty" id="difficulty">
+                <button data-diff="easy" class="diff-btn">Easy</button>
+                <button data-diff="normal" class="diff-btn active">Normal</button>
+                <button data-diff="hard" class="diff-btn">Hard</button>
+              </div>
             </div>
 
-          </div>
-          <div class="home-row">
-            <span class="diff-label">Arena</span>
-            <div class="difficulty" id="arenas">
-              <button data-arena="sunset" class="diff-btn active">Dojo</button>
-              <button data-arena="day" class="diff-btn">Grove</button>
-              <button data-arena="night" class="diff-btn">Night</button>
+            <div class="home-row">
+              <span class="diff-label">Arena</span>
+              <div class="difficulty" id="arenas">
+                <button data-arena="sunset" class="diff-btn active">Dojo</button>
+                <button data-arena="day" class="diff-btn">Grove</button>
+                <button data-arena="night" class="diff-btn">Night</button>
+              </div>
             </div>
-          </div>
-          <div class="home-row">
-            <span class="diff-label">Mode</span>
-            <div class="difficulty" id="modes">
-              <button id="btnModeDuel" class="diff-btn active">Duel</button>
-              <button id="btnModeTraining" class="diff-btn">Training</button>
-            </div>
-          </div>
 
-          <button id="btnFight" class="btn-primary btn-home">FIGHT</button>
-          <p class="stats-line" id="statsLine"></p>
+            <div class="home-row">
+              <span class="diff-label">Mode</span>
+              <div class="difficulty" id="modes">
+                <button id="btnModeDuel" class="diff-btn active">Duel</button>
+                <button id="btnModeTraining" class="diff-btn">Training</button>
+              </div>
+            </div>
+
+            <button id="btnFight" class="btn-primary btn-home">FIGHT<span class="btn-key">ENTER</span></button>
+            <p class="home-hint">Press <b>Enter</b> to start &nbsp;·&nbsp; <b>⚙</b> for graphics, audio &amp; weather</p>
+          </section>
+
         </div>
       </div>
 
