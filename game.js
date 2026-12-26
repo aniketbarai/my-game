@@ -2372,11 +2372,6 @@ $('btnSound').addEventListener('click', () => {
   Sound.muted = !Sound.muted; $('btnSound').textContent = Sound.muted ? '🔇' : '🔊';
   if (!Sound.muted) { Sound.ensure(); Sound.click(); }
 });
-$('btnBlood').addEventListener('click', () => {
-  bloodOn = !bloodOn; $('btnBlood').classList.toggle('off', !bloodOn);
-  if (!bloodOn) vignette.style.opacity = 0;
-  Sound.ensure(); Sound.click();
-});
 function showStats() {
   const rec = store.get('bladeDuel', { w: 0, l: 0 });
   if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
@@ -2905,7 +2900,10 @@ function updateHUD() {
   const timerEl = $('timer');
   timerEl.textContent = Game.training ? '∞' : Math.ceil(Game.timer);
   timerEl.classList.toggle('low', !Game.training && Game.timer <= 10 && Game.mode === 'fight');
-  if (bloodOn) vignette.style.opacity = String(clamp((1 - p.hp / p.maxHp) * 0.85, 0, 0.85));
+  // red edges only when health is very low (30% or less), beating faster near death
+  const danger = clamp((0.3 - p.hp / p.maxHp) / 0.3, 0, 1);
+  const beat = Math.sin(performance.now() * (0.005 + danger * 0.004));
+  vignette.style.opacity = p.hp <= p.maxHp * 0.3 ? String(clamp(0.45 + danger * 0.45 + beat * 0.1, 0, 1)) : '0';
 }
 
 /* ================= Main loop ================= */
