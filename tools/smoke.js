@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, Crowd, AdaptivePerf, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -1232,8 +1232,328 @@ check('both visible at maximum arena separation',
   check('?gate=1 still previews the card on a desktop', forced === true);
 }
 
+/* ---------------- 13. realism pass ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  check('dohyo ring is a separate un-tiled decal',
+    /function dohyoRingTexture/.test(src) && /new THREE\.PlaneGeometry\(14, 7\)/.test(src));
+  check('night arena uses its own sky texture with stars',
+    /function nightSkyTexture/.test(src) && /arena === 'night' \? m\.userData\.night/.test(src));
+  check('both hanging lanterns emit warm point lights',
+    !!(T.scene.userData.lights && T.scene.userData.lights.lantern && T.scene.userData.lights.lanternR));
+  check('wound decal uses lit MeshStandardMaterial',
+    !!T.Game.player.rig.wound.material.isMeshStandardMaterial);
+  check('katana edge is non-emissive polished steel',
+    T.Game.player.rig.edgeMat.emissiveIntensity === 0 || T.Game.player.rig.edgeMat.emissive.getHex() === 0);
+  check('blade stains on hit and cleans on reset', (() => {
+    const p = T.Game.player;
+    p.reset(-2.2, 1);
+    const clean = p.bladeBlood;
+    p.stainBlade(0.3);
+    const stained = p.bladeBlood;
+    p.reset(-2.2, 1);
+    return clean === 0 && stained > 0 && p.bladeBlood === 0;
+  })());
+  check('low guard produces a distinct pose from high guard',
+    /if \(f\.guard === 'low'\)/.test(src));
+  check('steel clangs use inharmonic metallic synthesis',
+    /metalRing\(/.test(src) && !/clang\(\) \{ this\.tone\([^)]*'square'/.test(src));
+  check('both bamboo groves are registered for wind sway',
+    (T.scene.userData.wind || []).length >= 80, 'windObjs=' + (T.scene.userData.wind || []).length);
+}
 
-/* ---------------- 13. fight-audit regressions ----------------
+/* ---------------- 14. realism pass 2 ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  check('sakura canopies use layered blossom cluster cards',
+    /function sakuraClusterTexture/.test(src) && /alphaTest: 0\.35/.test(src));
+  check('rain creates expanding ground ripple rings',
+    Array.isArray(T.Weather.ripples) && T.Weather.ripples.length >= 12);
+  check('fighters have trailing obi sash and headband ribbons',
+    !!(T.Game.player.rig.obiTail && T.Game.player.rig.bandTail));
+  check('katana blade is a smooth single ExtrudeGeometry mesh',
+    /new THREE\.ExtrudeGeometry\(bladeShape/.test(src));
+  check('snap kick and pommel strike are wired in ATTACKS and poses',
+    !!(T.ATTACKS.kick && T.ATTACKS.pommel && T.ATTACKS.kick.blunt && T.ATTACKS.pommel.blunt));
+  check('wind-up feint cancels an attack cleanly back to idle', (() => {
+    const p = T.Game.player;
+    p.reset(-2.2, 1);
+    const started = p.startAttack('heavy');
+    const feinted = p.feint();
+    return started && feinted && p.state === 'idle' && p.atk === null;
+  })());
+  check('kick shoves a close opponent back and deals blunt damage', (() => {
+    const p = T.Game.player, e = T.Game.enemy;
+    p.reset(0, 1); e.reset(1.0, -1);
+    const hp0 = e.hp;
+    p.startAttack('kick');
+    p.update(0.08, e);
+    return e.hp < hp0 && e.vx > 2.5;
+  })());
+}
+
+/* ---------------- 15. realism pass 3 ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  check('crouch stance activates and ducks high cuts cleanly', (() => {
+    const p = T.Game.player, e = T.Game.enemy;
+    p.reset(0, 1); e.reset(1.0, -1);
+    const crouched = p.setCrouch(true) && p.state === 'crouch';
+    const hp0 = p.hp;
+    const res = p.takeHit(20, e, T.ATTACKS.overhead);
+    p.setCrouch(false);
+    return crouched && res.result === 'ducked' && p.hp === hp0 && p.state === 'idle';
+  })());
+  check('chest mesh is exposed for real-time breathing expansion',
+    !!T.Game.player.rig.chest);
+  check('hakama pleats and suneate shin guards are built on fighters',
+    /hakama pleat folds/.test(src) && /suneate: armored shin guard/.test(src));
+  check('enemy samurai wears a golden maedate crescent crest',
+    /crest: true/.test(src) && /golden crescent maedate/.test(src));
+  check('HUD uses the polished dark-lacquer and gold samurai theme',
+    /CINEMATIC SAMURAI HUD POLISH/.test(css) && /skewX\(-12deg\)/.test(css));
+}
+
+/* ---------------- 16. story intro cinematic ---------------- */
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  check('story intro overlay, title card, play button, and skip button exist',
+    /id="storyOverlay"/.test(html) && /id="storyTitleCard"/.test(html) &&
+    /id="btnStory"/.test(html) && /id="btnSkipStory"/.test(html));
+  check('story script includes Eldoria, Kael, Draven, Old Commander, and Narrator',
+    T.STORY_SUBS.some(s => /Eldoria/.test(s.text)) &&
+    T.STORY_SUBS.some(s => /Draven/.test(s.text)) &&
+    T.STORY_SUBS.some(s => s.speaker === 'THE OLD COMMANDER') &&
+    T.STORY_SUBS.some(s => s.speaker === 'KAEL') &&
+    T.STORY_SUBS.some(s => s.speaker === 'NARRATOR'));
+  check('StoryIntro plays through acts, cleans up temporary rigs, and hands off cleanly to gameplay', (() => {
+    const beforeObjs = T.scene.children.length;
+    const okStart = T.StoryIntro.start() && T.Game.mode === 'story' && T.StoryIntro.active;
+    const withProps = T.scene.children.length;
+    // advance through Act 2 (Draven), Act 3 (Commander), Act 4 (Draw), Act 5 (Title)
+    T.StoryIntro.update(7.0, 1000);
+    const act2 = T.StoryIntro.act === 2;
+    T.StoryIntro.update(8.0, 2000);
+    const act3 = T.StoryIntro.act === 3;
+    T.StoryIntro.update(10.0, 3000);
+    const act4 = T.StoryIntro.act === 4 && T.StoryIntro.drawn;
+    T.StoryIntro.update(6.2, 4000);
+    const act5 = T.StoryIntro.act === 5 && T.StoryIntro.titleShown;
+    T.StoryIntro.skip();
+    const afterObjs = T.scene.children.length;
+    const handedOff = !T.StoryIntro.active && T.Game.mode === 'intro' && afterObjs === beforeObjs;
+    T.exitToHome();
+    return okStart && withProps > beforeObjs && act2 && act3 && act4 && act5 && handedOff;
+  })());
+}
+
+/* ---------------- 17. realism pass 4 ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const sun = T.scene.userData.lights && T.scene.userData.lights.sun;
+  check('sun shadow frustum is tightened and tracks the duel midpoint',
+    !!(sun && sun.shadow.camera.right <= 9 && sun.target && /L\.sun\.target\.position\.set\(midX/.test(src)));
+  check('volumetric sunbeams show in sunset/day and hide at night', (() => {
+    T.setArena('sunset');
+    const visSunset = T.scene.userData.sunbeams && T.scene.userData.sunbeams.visible;
+    T.setArena('night');
+    const visNight = T.scene.userData.sunbeams && T.scene.userData.sunbeams.visible;
+    T.setArena('sunset');
+    return visSunset === true && visNight === false;
+  })());
+  check('fighters expose wettable materials for rain sheen',
+    Array.isArray(T.Game.player.rig.wetMats) && T.Game.player.rig.wetMats.length >= 4);
+  check('heavy impact shake triggers a smooth camera FOV kick', (() => {
+    T.Game.fovKick = 0;
+    T.Game.shake(0.15);
+    const kicked = T.Game.fovKick > 1;
+    T.Game.fovKick = 0; T.Game.shakeMag = 0;
+    return kicked;
+  })());
+  check('wet-ground slip friction, cold breath, and lantern flicker are wired',
+    /slipK/.test(src) && /breathT/.test(src) && /const flick =/.test(src));
+}
+
+/* ---------------- 18. physics & combat architecture ---------------- */
+{
+  check('collision layers and physics materials are defined',
+    T.PHYS_LAYERS.PLAYER !== T.PHYS_LAYERS.ENEMY &&
+    T.PHYS_MATS.wet.friction < T.PHYS_MATS.packed.friction &&
+    T.PHYS_MATS.stone.restitution > T.PHYS_MATS.gravel.restitution);
+  check('fixed-timestep accumulator executes deterministic substeps', (() => {
+    const s0 = T.Physics.steps;
+    T.Physics.acc = 0;
+    const ran = T.Physics.stepAccumulator(0.05, () => {});
+    return ran === 3 && T.Physics.steps === s0 + 3;
+  })());
+  check('terrain sampler detects dohyo, stone path, wet rain, and outer slope', (() => {
+    const rain0 = T.Weather.rain;
+    T.Weather.rain = 0;
+    const dohyo = T.Physics.sampleGround(0, 0);
+    const stone = T.Physics.sampleGround(0, -4);
+    const mound = T.Physics.sampleGround(8.0, 0);
+    T.Weather.rain = 0.8;
+    const wet = T.Physics.sampleGround(0, 0);
+    T.Weather.rain = rain0;
+    return dohyo.surface === 'packed' && stone.surface === 'stone' &&
+           mound.y > 0 && mound.slope > 0 && wet.surface === 'wet';
+  })());
+  check('articulated KO ragdoll triggers, updates limb constraints, and resets cleanly', (() => {
+    const p = T.Game.player;
+    p.reset(0, 1);
+    T.Physics.triggerRagdoll(p, 3.0, 1);
+    for (let i = 0; i < 30; i++) T.Physics.stepRagdoll(p, 1 / 60);
+    const moved = p.ragdoll.active && p.koRot > 0.3 && Math.abs(p.ragdoll.armR.rx) > 0.1;
+    p.reset(-2.2, 1);
+    return moved && !p.ragdoll.active;
+  })());
+  check('breakable barrels shatter into tumbling debris and reset cleanly', (() => {
+    T.Breakables.reset();
+    const ok = T.Breakables.items.length >= 4 && T.Breakables.shatter(T.Breakables.items[0], 1);
+    const hadDebris = T.Breakables.debris.length > 0;
+    T.Breakables.update(0.1);
+    T.Breakables.reset();
+    return ok && hadDebris && T.Breakables.debris.length === 0 && !T.Breakables.items[0].broken;
+  })());
+  check('kunai projectile launches ballistically and resets cleanly', (() => {
+    T.Projectiles.reset();
+    const p = T.Game.player, e = T.Game.enemy;
+    p.reset(-2.0, 1); e.reset(3.0, -1);
+    const k = T.Projectiles.spawnKunai(p, 1);
+    const x0 = k ? k.x : 0;
+    T.Projectiles.update(0.1);
+    const moved = k && k.x > x0 + 0.5;
+    T.Projectiles.reset();
+    return moved && T.Projectiles.list.length === 0;
+  })());
+}
+
+/* ---------------- 19. background crowd & kinetic fight physics ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const pCount = T.Crowd.people.filter(p => p.side === 'player').length;
+  const eCount = T.Crowd.people.filter(p => p.side === 'enemy').length;
+  check('two-sided background crowd built for both fighters', pCount === 9 && eCount === 9,
+    'player=' + pCount + ' enemy=' + eCount);
+  check('player supporters clap when player leads; enemy supporters clap when opponent leads', (() => {
+    const savedMode = T.Game.mode;
+    T.Game.mode = 'fight';
+    T.Game.pWins = 0; T.Game.eWins = 0;
+    T.Crowd.boostPlayer = 0; T.Crowd.boostEnemy = 0;
+    // player leads
+    T.Game.player.hp = 90; T.Game.enemy.hp = 45;
+    for (let i = 0; i < 40; i++) T.Crowd.update(0.05, i * 50);
+    const pLeadOk = T.Crowd.lead === 'player' &&
+      T.Crowd.people.find(p => p.side === 'player').excite >
+      T.Crowd.people.find(p => p.side === 'enemy').excite;
+    // opponent leads
+    T.Game.player.hp = 40; T.Game.enemy.hp = 92;
+    for (let i = 0; i < 40; i++) T.Crowd.update(0.05, 2000 + i * 50);
+    const eLeadOk = T.Crowd.lead === 'enemy' &&
+      T.Crowd.people.find(p => p.side === 'enemy').excite >
+      T.Crowd.people.find(p => p.side === 'player').excite;
+    T.Game.mode = savedMode;
+    return pLeadOk && eLeadOk;
+  })());
+  check('stereo palm clap audio, kinetic guard-drain, and corner recoil are wired',
+    /clap\(x, vol\)/.test(src) && /momBonus/.test(src) && /spdFactor/.test(src) && /this\.vx = -this\.vx \* 0\.28/.test(src));
+}
+
+/* ---------------- 20. audit upgrade pass ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  check('CLIP_MAP includes crouch, kick, and pommel for GLB characters',
+    !!(T.CLIP_MAP.crouch && T.CLIP_MAP.kick && T.CLIP_MAP.pommel));
+  check('ExternalRig attaches hilt/tip nodes onto handR bone',
+    /attachWeapon\(spec\)/.test(src) && /this\.hilt = hilt/.test(src) && /this\.tip = tip/.test(src));
+  check('segSegDist reuses scratch vectors without per-call allocations', (() => {
+    const fn = src.slice(src.indexOf('function segSegDist'), src.indexOf('function spring'));
+    return !/new THREE\.Vector3/.test(fn) && /_sv\.a\.subVectors/.test(fn);
+  })());
+  check('updateParticles skips redundant GPU buffer uploads when idle',
+    /bloodDirty/.test(src) && /sparkDirty/.test(src));
+  check('AdaptivePerf steps quality down on sustained slow frames', (() => {
+    T.applyQuality('high');
+    T.AdaptivePerf.enabled = true; T.AdaptivePerf.acc = 0; T.AdaptivePerf.frames = 0; T.AdaptivePerf.cooldown = 0;
+    let dropped = null;
+    for (let i = 0; i < 65; i++) {
+      const r = T.AdaptivePerf.sample(0.036); // ~27.7 FPS
+      if (r) dropped = r;
+    }
+    const ok = dropped === 'medium';
+    T.applyQuality('medium');
+    return ok;
+  })());
+  check('AI chooseAttack can break guards with kick and stun up close with pommel',
+    /return 'kick'/.test(src) && /return 'pommel'/.test(src));
+}
+
+/* ---------------- 21. human combat realism ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const p = T.Game.player, e = T.Game.enemy;
+
+  check('balance loss triggers non-lethal knockdown and recovers via getup', (() => {
+    T.Game.mode = 'fight'; T.Game.fighting = true; T.Game.ai.dummy = true;
+    p.reset(-1.0, 1); e.reset(0.5, -1);
+    e.hp = 100; e.balance = 15; e.blocking = false; e.state = 'idle';
+    const res = e.takeHit(18, p, Object.assign({}, T.ATTACKS.heavy, { zone: 'legs' }));
+    const downOk = res.result === 'hit' && e.state === 'knockdown' && e.knockdownT > 0 && !e.dead && e.hp > 0;
+    // advance through knockdown (~0.95 s) and getup (~0.72 s)
+    for (let i = 0; i < 120; i++) e.update(1 / 60, p);
+    const upOk = e.state === 'idle' && e.balance >= 75 && !e.ragdoll.active;
+    T.Game.ai.dummy = false;
+    return downOk && upOk;
+  })());
+
+  check('cutPower supports arm hit zone and blade impact angleF multiplier', (() => {
+    p.reset(-1.0, 1); p.bladeSpeed = 14;
+    const armP = p.cutPower({ zone: 'arm', tipF: 0.7, angleF: 1.0 });
+    const torsoP = p.cutPower({ zone: 'torso', tipF: 0.7, angleF: 1.0 });
+    const glanceP = p.cutPower({ zone: 'torso', tipF: 0.7, angleF: 0.84 });
+    const perpP = p.cutPower({ zone: 'torso', tipF: 0.7, angleF: 1.12 });
+    return armP > 0 && armP < torsoP && perpP > glanceP;
+  })());
+
+  check('Shift sprint, fatigue speed scaling, and sprint stamina drain are wired',
+    /this\.running && this\.state === 'walk' && Math\.abs\(this\.mv\) > 3\.8/.test(src) &&
+    /keys\['shift'\]/.test(src) &&
+    /fatigueMul/.test(src));
+
+  check('poseFighter differentiates head, arm, legs hit reactions and applies slope/stumble motion',
+    /hz === 'head'/.test(src) &&
+    /hz === 'arm'/.test(src) &&
+    /hz === 'legs'/.test(src) &&
+    /slopeLean/.test(src) &&
+    /f\.balance < 35/.test(src));
+
+  check('AI retreats on low balance, ducks high cuts, and throws kunai at long range',
+    /f\.balance < 28/.test(src) &&
+    /f\.setCrouch\(true\)/.test(src) &&
+    /Projectiles\.spawnKunai\(f\)/.test(src));
+
+  check('knockdown and getup ignore incoming hits and pause AI steering', (() => {
+    T.Game.mode = 'fight'; T.Game.fighting = true; T.Game.ai.dummy = false;
+    p.reset(-1.0, 1); e.reset(0.5, -1);
+    e.hp = 100; e.balance = 10; e.blocking = false; e.state = 'idle';
+    e.takeHit(10, p, Object.assign({}, T.ATTACKS.heavy, { zone: 'legs' }));
+    const inKd = e.state === 'knockdown' && e.staggerT === 0 && !e.running;
+    const hitDuringKd = e.takeHit(25, p, T.ATTACKS.light1);
+    const vxBefore = e.vx;
+    T.Game.ai.plan = 'approach'; T.Game.ai.think = 0;
+    T.Game.ai.update(1 / 60, p);
+    const aiPaused = e.vx === vxBefore && e.state === 'knockdown';
+    return inKd && hitDuringKd.result === 'none' && e.hp === 90 && aiPaused;
+  })());
+
+  check('getup lerps from actual koRot and running requires canAct()',
+    /this\.getupFromRot = this\.koRot/.test(src) &&
+    /p\.running = p\.canAct\(\) && !p\.blocking && p\.onGround/.test(src));
+}
+
+
+/* ---------------- 22. fight-audit regressions ----------------
    Found by driving the real loop (fuzz at every difficulty, then targeted
    scenarios); each one is pinned here so it cannot come back unnoticed. */
 {
@@ -1363,5 +1683,25 @@ check('both visible at maximum arena separation',
   check('the swing flash never covers the fighter\'s own head',
     headCover === 0 && peakArc > 0.05 && peakArc < 0.5,
     'head covered ' + (headCover * 100).toFixed(0) + '%, arc peak ' + peakArc.toFixed(2));
+
+  // --- 7. a fighter drained of balance must keep a solid upper body ---
+  // f.phase was read by the off-balance sway but never defined, so the moment
+  // balance dropped below 35 the torso got Math.sin(t * 9.5 + undefined) = NaN.
+  // The torso rotation is lerped from itself, so the NaN stuck for the rest of
+  // the match, and three.js culls a NaN subtree: torso + head + both arms +
+  // sword (the whole upper half) disappeared mid-fight.
+  fresh('normal');
+  p.reset(-2, 1); e.reset(1, -1);
+  for (let i = 0; i < 6; i++) frame(1);
+  p.balance = 12;                                   // well inside the sway branch
+  let torsoFinite = true, limbFinite = true;
+  for (let i = 0; i < 90; i++) {
+    frame(1); T.scene.updateMatrixWorld(true);
+    if (!isFinite(p.rig.torso.rotation.x) || !isFinite(p.rig.torso.rotation.z)) torsoFinite = false;
+    if (!isFinite(p.rig.head.rotation.y) || !isFinite(p.rig.shR.rotation.z) || !isFinite(p.rig.legR.rotation.z)) limbFinite = false;
+  }
+  check('a fighter drained of balance keeps a solid upper body',
+    torsoFinite && limbFinite && isFinite(p.phase) && p.balance < 35,
+    'torso.z=' + p.rig.torso.rotation.z.toFixed(2) + ' head.y=' + p.rig.head.rotation.y.toFixed(2) + ' phase=' + (isFinite(p.phase) ? 'set' : 'NaN'));
 }
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
