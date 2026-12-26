@@ -2891,6 +2891,7 @@ const Crowd = {
 class Fighter {
   constructor(x, facing, colors, name) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
+    this.yaw = facing > 0 ? 0 : Math.PI; this.tempo = 1; this.walkBlend = 0;
     this.colors = colors; this.name = name;
     this.hp = 100; this.maxHp = 100; this.stamina = 100;
     this.state = 'idle'; this.stateT = 0; this.walkT = 0;
@@ -2935,7 +2936,7 @@ class Fighter {
     if (this.ext) { this.ext.update(0, this); return; }
     if (!this.rig) return;
     this.rig.group.position.set(this.x, this.y, 0);
-    this.rig.group.rotation.y = this.facing > 0 ? 0 : Math.PI;
+    this.rig.group.rotation.y = this.yaw;
   }
   /* a downloaded skinned character replaces the procedural body, not the physics */
   attachExternalRig(ext) {
@@ -2960,6 +2961,7 @@ class Fighter {
   }
   reset(x, facing) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
+    this.yaw = facing > 0 ? 0 : Math.PI; this.tempo = 1; this.walkBlend = 0;
     this.hp = this.maxHp; this.stamina = 100; this.state = 'idle'; this.stateT = 0;
     this.hasHit = false; this.blocking = false; this.guard = 'high';
     this.koRot = 0; this.dead = false;
@@ -2999,6 +3001,7 @@ class Fighter {
     if (r.arc) { r.arc.material.opacity = 0; r.arc.visible = false; }
     if (r.trail) { r.trail.mesh.visible = false; r.trail.geo.setDrawRange(0, 0); }
     this.trailPts.length = 0;
+    this.legPose = null;
     // dt = 1 makes every blend factor 1, so the neutral guard is written instantly
     poseFighter(this, 0, 1);
     if (r.group) r.group.visible = true;
@@ -3023,6 +3026,13 @@ class Fighter {
       return true;
     }
     return false;
+  }
+  /* a tired arm swings slower (which also costs blade speed, so damage) */
+  tempoFor(stamina) { return stamina < 30 ? 0.8 + 0.2 * Math.max(0, stamina) / 30 : 1; }
+  /* the blade bounces off a guard: no follow-through, briefly open */
+  startRecoil(spec) {
+    this.state = 'recoil'; this.stateT = 0; this.recoilT = spec.rec + 0.06;
+    this.atk = null; this.comboStep = 0; this.buffer = null; this.trailPts.length = 0;
   }
   /* queue an attack; a second press during a swing chains the next cut */
   queueAttack(kind) {
@@ -3049,6 +3059,7 @@ class Fighter {
       spec = [ATTACKS.light1, ATTACKS.light2, ATTACKS.light3][step];
     }
     if (this.stamina < spec.cost) { if (this === Game.player) Sound.fail(); return false; }   // don't beep for the ronin's stamina
+    this.tempo = this.tempoFor(this.stamina);
     this.stamina -= spec.cost;
     this.comboStep = step;
     this.state = 'attack'; this.stateT = 0; this.hasHit = false; this.blocking = false;
@@ -3079,6 +3090,7 @@ class Fighter {
   startDash(dir) {
     if (!this.canAct() || this.dashCd > 0 || this.stamina < ATTACKS.dash.cost || !this.onGround) return false;
     const d = (dir === 1 || dir === -1) ? dir : this.facing;
+    this.tempo = this.tempoFor(this.stamina);
     this.stamina -= ATTACKS.dash.cost; this.dashCd = ATTACKS.dash.cd;
     this.state = 'attack'; this.stateT = 0; this.hasHit = false; this.blocking = false;
     this.atk = ATTACKS.dash; this.attackCd = ATTACKS.dash.cd; this.comboStep = 0;
@@ -3206,10 +3218,11 @@ class Fighter {
       return { result: 'ducked', dmg: 0 };
     }
     // high guard stops high + mid; low guard stops low + mid
-    const guardMatch = this.guard === 'high' ? height !== 'low' : height !== 'high';
-    const parried = this.blocking && guardMatch && (Game.time - this.blockStart) < 0.18;
+    let guardMatchFront = this.guard === 'high' ? height !== 'low' : height !== 'high';
+    if (attacker && (attacker.x - this.x) * this.facing < -0.1) guardMatchFront = false;
+    const parried = this.blocking && guardMatchFront && (Game.time - this.blockStart) < 0.18;
 
-    if (this.blocking && guardMatch && this.stamina > 0) {
+    if (this.blocking && guardMatchFront && this.stamina > 0) {
       // real kinetic momentum: a charging/fast swing drains more guard stamina than a static tap
       const momBonus = Math.min(18, Math.abs(attacker.vx || 0) * 2.2 + ((atk.speed || 0) > 12 ? 6 : 0));
       this.stamina = Math.max(0, this.stamina - ((atk.guardBreak ? 42 : 15) + momBonus));
@@ -3338,7 +3351,13 @@ class Fighter {
   }
 
   update(dt, opp) {
-    this.stateT += dt;
+    let rate = 1;
+    if (this.state === 'attack' && this.atk) {
+      rate = this.tempo;
+      // nothing stopped the blade: a missed power cut is slower to recover
+      if (!this.hasHit && this.atk.poise >= 2 && this.stateT > this.atk.wind + this.atk.cut) rate *= 0.8;
+    }
+    this.stateT += dt * rate;
     this.landT = Math.max(0, this.landT - dt);
     this.flashT = Math.max(0, this.flashT - dt);
     this.attackCd = Math.max(0, this.attackCd - dt);
@@ -3361,6 +3380,10 @@ class Fighter {
       this.facing = want;
     }
     this.turnT = Math.max(0, this.turnT - dt);
+    // the body swings round over a few frames; a committed cut squares up faster
+    const yawGoal = this.facing > 0 ? 0 : Math.PI;
+    const yawStep = dt * Math.PI / (this.state === 'attack' ? 0.06 : 0.18);
+    this.yaw += clamp(yawGoal - this.yaw, -yawStep, yawStep);
     this.blockShakeT = Math.max(0, (this.blockShakeT || 0) - dt);
 
     // a queued press fires as soon as the fighter can act again
@@ -3377,6 +3400,7 @@ class Fighter {
       case 'attack': {
         const a = this.atk; if (!a) { this.state = 'idle'; break; }
         const t = this.stateT;
+        if (t > a.wind + a.cut) this.vx -= this.vx * Math.min(1, 8 * dt);
         this.sampleBlade(dt);
         // blood on the blade while it is inside the cut
         if (this.rig && t > a.wind && t < a.wind + a.cut && bloodOn) {
@@ -3446,6 +3470,7 @@ class Fighter {
             }
             // "GUARD BREAKS" on the results card means breaks the PLAYER caused
             if (r.result === 'guardbreak' && this === Game.player) Game.stats.guardBreaks++;
+            if (r.result === 'blocked') { this.startRecoil(a); break; }
           }
         }
         // cancel the recovery into the next cut of the chain
@@ -3456,6 +3481,9 @@ class Fighter {
         if (t >= a.end) { this.state = 'idle'; this.atk = null; this.buffer = null; if (opp.dead) this.vx *= 0.2; }
         break;
       }
+      case 'recoil':
+        if (this.stateT > this.recoilT) this.state = 'idle';
+        break;
       case 'hit':
         if (this.stateT > Math.max(0.2, this.staggerT * 0.5) && this.onGround) this.state = 'idle';
         break;
@@ -3536,7 +3564,8 @@ class Fighter {
     }
     if ((this.state === 'walk' || this.state === 'idle') && this.onGround) {
       const accel = this.vx ? 14 * groundInfo.mat.friction : 22 * groundInfo.mat.friction;
-      this.mv += (this.vx - this.mv) * Math.min(1, dt * accel);
+      const tired = (this !== Game.player && this.stamina < 30) ? 0.72 + 0.28 * this.stamina / 30 : 1;
+      this.mv += (this.vx * tired - this.mv) * Math.min(1, dt * accel);
       // subtle uphill/downhill slope force along the outer raised mound
       if (Math.abs(groundInfo.slope) > 0.005) this.mv -= groundInfo.slope * 4.5 * dt;
     } else this.mv = this.vx;
@@ -3560,10 +3589,10 @@ class Fighter {
     if (this.state === 'walk') {
       const speed = Math.abs(this.mv);
       if (speed > 0.05) {
-        // one stride (2 * AX metres per step) per phase cycle keeps feet planted
-        const omega = (Math.PI * speed) / (2 * GAIT.AX);
+        // backing away runs the cycle in reverse, otherwise the feet moonwalk
+        const omega = gaitOmega(speed) * (this.mv * this.facing < 0 ? -1 : 1);
         const wasPhase = this.gaitPhase;
-        this.gaitPhase = (this.gaitPhase + omega * dt) % (Math.PI * 2);
+        this.gaitPhase = (this.gaitPhase + omega * dt + Math.PI * 2) % (Math.PI * 2);
         this.walkT = this.gaitPhase;
         // one footfall per half stride, locked to the phase that plants the foot
         if (Math.floor(wasPhase / Math.PI) !== Math.floor(this.gaitPhase / Math.PI) && this.onGround) {
@@ -3578,7 +3607,7 @@ class Fighter {
       this.stepPhase = this.gaitPhase;
     }
     if (this.state === 'hit' || this.state === 'ko' || this.state === 'block' ||
-        this.state === 'stagger' || this.state === 'dodge') {
+        this.state === 'stagger' || this.state === 'dodge' || this.state === 'recoil') {
       // wet gravel in heavy rain lets hard knockbacks and stops slide slightly farther
       const slipK = (typeof Weather !== 'undefined' && Weather.rain > 0.3) ? lerp(8, 5.4, Weather.rain) : 8;
       this.vx -= this.vx * Math.min(1, slipK * dt);
@@ -3669,9 +3698,11 @@ class AI {
     if (!guardRight && Math.random() < d.dodgeChance + 0.3) return 'dodge';
     if (heavy && Math.random() < d.dodgeChance + 0.15) return 'dodge';
     // weighted choice so each difficulty really has its own character
-    const pParry = d.parryChance;
+    // the same cut over and over gets read (Ronin on easy never learns)
+    const learn = this.diff === 'easy' ? 0 : clamp(((this.repeats || 0) - 2) * 0.1, 0, 0.25);
+    const pParry = d.parryChance * (1 + learn * 2);
     const pDodge = d.dodgeChance * (heavy ? 1.4 : 1);
-    const pBlock = d.blockChance * (guardRight ? 1 : 0.2);
+    const pBlock = (d.blockChance + learn) * (guardRight ? 1 : 0.2);
     // Normalise: the raw weights sum to 1.5 on Hard, which made the "froze up"
     // branch dead code and silently cut blocking to 30% instead of 80%.
     const total = pParry + pDodge + pBlock;
@@ -3713,6 +3744,8 @@ class AI {
       this.seenAtk = oppAtk;
       this.heights[oppAtk.height || 'mid'] += 1;
       this.oppAttackCount++; this.aggroT = 1.6;
+      this.repeats = oppAtk.key === this.lastKey ? (this.repeats || 1) + 1 : 1;
+      this.lastKey = oppAtk.key;
       this.reactT = d.react * rand(0.7, 1.35);          // never instant
       this.defendPlan = Math.random() < d.mistake ? null : this.pickDefence(oppAtk, dist);
     }
@@ -4257,21 +4290,66 @@ try { syncSettingsUI(); } catch (e) { console.warn('settings ui', e); }
    swing cannot do that (the foot is only still at one instant), so the stride
    uses a linear stance: the planted foot travels backwards at exactly ground
    speed, and the swing phase snaps it forward with the knee lifted. */
-const GAIT = { L: 0.875, AX: 0.5 };     // hip->sole length, half stride
-function legAtPhase(u) {
-  const L = GAIT.L, Ax = GAIT.AX;
-  let x, knee;
-  if (u < 0.5) {                        // stance: constant velocity under the body
-    const p = u / 0.5;
-    x = Ax * (1 - 2 * p);
-    knee = -0.12 - 0.09 * Math.sin(Math.PI * p);
-  } else {                              // swing: knee lifts, foot returns forward
-    const p = (u - 0.5) / 0.5;
-    const e = p * p * (3 - 2 * p);
-    x = Ax * (-1 + 2 * e);
-    knee = -0.12 - 1.05 * Math.sin(Math.PI * p);
+const GAIT = { THIGH: 0.46, SHIN: 0.39, REACH: 0.849, SOLE: 0.051, HIP_DROP: 0.07 };
+/* Stride shape for a ground speed. A walk keeps a foot down most of the cycle
+   (duty > 0.5); a run has a flight phase and a longer stride. */
+function gaitShape(speed) {
+  const t = clamp((speed - 1.2) / 2.2, 0, 1);
+  const sprint = clamp((speed - 3.4) / 1.7, 0, 1);
+  return { duty: lerp(0.62, 0.38, t), ax: lerp(0.28, 0.40, t) + sprint * 0.05 };
+}
+/* radians of gait phase per second: the planted foot travels 2*ax while the
+   body covers exactly that distance, so it stays still in the world */
+function gaitOmega(speed) {
+  const g = gaitShape(speed);
+  return Math.PI * speed * g.duty / g.ax;
+}
+/* ankle target for one leg: x ahead of the hip, lift above the planted height */
+function legAtPhase(u, shape) {
+  const g = shape || gaitShape(3.4);
+  if (u < g.duty) {                     // stance: constant velocity, heel rises at toe-off
+    const p = u / g.duty;
+    const heel = Math.max(0, (p - 0.7) / 0.3);
+    return { x: g.ax * (1 - 2 * p), lift: 0.06 * heel * heel, stance: true };
   }
-  return { rz: Math.asin(clamp(x / L, -0.95, 0.95)), knee };
+  const p = (u - g.duty) / (1 - g.duty); // swing: foot clears the ground and returns
+  const e = p * p * (3 - 2 * p);
+  return { x: g.ax * (-1 + 2 * e), lift: 0.06 * (1 - p) + 0.13 * Math.sin(Math.PI * p), stance: false };
+}
+/* two-bone leg IK: ankle x ahead of and drop below the hip joint */
+function legIK(x, drop) {
+  const L1 = GAIT.THIGH, L2 = GAIT.SHIN;
+  const d = clamp(Math.hypot(x, drop), 0.25, GAIT.REACH);
+  const bend = Math.acos(clamp((d * d - L1 * L1 - L2 * L2) / (2 * L1 * L2), -1, 1));
+  return { rz: Math.atan2(x, drop) + Math.atan2(L2 * Math.sin(bend), L1 + L2 * Math.cos(bend)), knee: -bend };
+}
+/* ground height under a foot, relative to the fighter's own ground height */
+function footGround(f, x) {
+  const wx = f.x + x * f.facing;
+  return Physics.sampleGround(wx, 0).y - Physics.sampleGround(f.x, 0).y;
+}
+/* Any standing pose: keep its stance width but put both soles on the ground.
+   A deliberately raised leg (a kick) is left alone. */
+function plantFeet(f, r) {
+  const legs = [[r.legR, r.kneeR], [r.legL, r.kneeL]];
+  const L1 = GAIT.THIGH, L2 = GAIT.SHIN;
+  let joint = r.hips.position.y - GAIT.HIP_DROP;
+  const xs = [null, null], gs = [0, 0];
+  for (let i = 0; i < 2; i++) {
+    const a = legs[i][0].rotation.z, b = a + legs[i][1].rotation.z;
+    const kicking = f.state === 'attack' && f.atk && f.atk.pose === 'kick';
+    if (kicking && joint - (L1 * Math.cos(a) + L2 * Math.cos(b)) - GAIT.SOLE > 0.14) continue;
+    const x = clamp(L1 * Math.sin(a) + L2 * Math.sin(b), -0.52, 0.52);
+    xs[i] = x; gs[i] = footGround(f, x);
+    // too wide a stance for this hip height: sink the hips rather than float a foot
+    joint = Math.min(joint, gs[i] + GAIT.SOLE + Math.sqrt(GAIT.REACH * GAIT.REACH - x * x));
+  }
+  r.hips.position.y = joint + GAIT.HIP_DROP;
+  for (let i = 0; i < 2; i++) {
+    if (xs[i] === null) continue;
+    const k = legIK(xs[i], joint - GAIT.SOLE - gs[i]);
+    legs[i][0].rotation.z = k.rz; legs[i][1].rotation.z = k.knee;
+  }
 }
 
 /* swing pose tables: every move is neutral -> wind-up -> cut -> neutral.
@@ -4467,15 +4545,16 @@ function poseFighter(f, t, dt) {
 
   /* ---------- states ---------- */
   if (f.state === 'walk') {
-    /* stride from the gait model — the planted foot holds its ground contact */
+    /* stride from the gait model: the legs themselves are solved by IK below */
     const u = ((f.gaitPhase || 0) / (Math.PI * 2)) % 1;
-    const R = legAtPhase(u), Lg = legAtPhase((u + 0.5) % 1);
-    const speedK = clamp(Math.abs(f.vx) / 3.4, 0, 1);
+    const speed = Math.abs(f.mv);
+    const g = gaitShape(speed);
+    const speedK = clamp(speed / 3.4, 0, 1);
     const swing = Math.sin(u * Math.PI * 2);
-    legRz = R.rz; kneeRz = R.knee;
-    legLz = Lg.rz; kneeLz = Lg.knee;
-    hipY = 0.95 - 0.03 * Math.abs(Math.cos(u * Math.PI * 2));   // pelvis dips twice per cycle
-    hipTwist = swing * 0.1;
+    // highest the hips can ride while the stance leg still reaches the ground
+    const joint = Math.min(0.89, GAIT.SOLE + 0.06 + Math.sqrt(GAIT.REACH * GAIT.REACH - g.ax * g.ax));
+    hipY = joint + GAIT.HIP_DROP - 0.045 - 0.012 * Math.abs(Math.cos(u * Math.PI * 2));
+    hipTwist = swing * 0.05;
     torY = swing * 0.1;
     torX = 0.06 + speedK * 0.06;                                // lean into the run
     shRz = 1.02 - swing * 0.16;
@@ -4555,6 +4634,12 @@ function poseFighter(f, t, dt) {
       hipTwist += 0.12 * whip * dirY;
       headY += 0.06 * whip * dirY;
     }
+  } else if (f.state === 'recoil') {
+    // arms driven back off the guard, weight rocked onto the rear foot
+    const q = easeOut(seg(f.stateT, 0, 0.09));
+    shRz = lerp(1.02, 1.45, q); elRz = lerp(0.55, 1.05, q); wristZ = lerp(wristZ, 0.25, q);
+    torX = lerp(0.03, -0.14, q); torY = lerp(0, -0.24, q); headX = -0.06 * q;
+    legRz = 0.24; legLz = -0.26; kneeRz = -0.3; kneeLz = -0.26; hipY = 0.91;
   } else if (f.state === 'dash') {
     // lunging thrust: low stance, blade driven forward
     shRz = 0.62; shRx = 0.22; elRz = -0.08;
@@ -4785,7 +4870,9 @@ function poseFighter(f, t, dt) {
   swordSpin = fin(swordSpin); wristZ = fin(wristZ); skirtX = fin(skirtX);
   fallZ = fin(fallZ); arcRot = fin(arcRot); arc = fin(arc);
   const HIP_LIFT = 0.045;   // soles sit exactly on the ground plane
-  r.hips.position.y = lerp(r.hips.position.y, hipY + HIP_LIFT, k);
+  const lp = f.legPose || (f.legPose = { hip: hipY + HIP_LIFT, rR: legRz, rL: legLz, kR: kneeRz, kL: kneeLz });
+  lp.hip = lerp(lp.hip, hipY + HIP_LIFT, k);
+  r.hips.position.y = lp.hip;
   r.hips.rotation.y = lerp(r.hips.rotation.y, hipTwist, k);
   r.torso.rotation.x = lerp(r.torso.rotation.x, torX, k);
   r.torso.rotation.y = lerp(r.torso.rotation.y, torY, k);
@@ -4800,7 +4887,7 @@ function poseFighter(f, t, dt) {
   /* the free hand holds the hilt: solve the arm for real instead of guessing.
      Torso space, 2-bone IK aimed at a grip point on the tsuka. */
   const twoHanded = f.state === 'idle' || f.state === 'walk' || f.state === 'crouch' || f.state === 'attack' ||
-                    f.state === 'block' || f.state === 'dash';
+                    f.state === 'block' || f.state === 'dash' || f.state === 'recoil';
   if (twoHanded && r.ikGrip) {
     r.torso.updateMatrixWorld(true);                    // so the sword is where we just posed it
     const grip = r.ikGrip.set(-0.085, 0, 0).applyMatrix4(r.sword.matrixWorld);
@@ -4828,16 +4915,33 @@ function poseFighter(f, t, dt) {
     r.elL.rotation.z = lerp(r.elL.rotation.z, elLz, k);
   }
 
-  // Legs follow the stride exactly while walking. Blending the gait would smear
-  // the stance sweep and put the foot back on a skateboard, so it is applied
-  // directly; every other state keeps the smooth blend.
-  const kLeg = f.state === 'walk' ? 1 : kAtk;
-  r.legR.rotation.z = lerp(r.legR.rotation.z, legRz, kLeg);
-  r.legL.rotation.z = lerp(r.legL.rotation.z, legLz, kLeg);
+  // Walking legs are solved from foot targets. They blend in over a few frames
+  // (no snap out of the guard stance) and are then exact, so the foot stays put.
+  f.walkBlend = f.state === 'walk' ? Math.min(1, (f.walkBlend || 0) + dt * 9) : 0;
+  lp.rR = lerp(lp.rR, legRz, kAtk); lp.rL = lerp(lp.rL, legLz, kAtk);
+  r.legR.rotation.z = lp.rR; r.legL.rotation.z = lp.rL;
   r.legR.rotation.x = lerp(r.legR.rotation.x, legRx, k);
   r.legL.rotation.x = lerp(r.legL.rotation.x, legLx, k);
-  r.kneeR.rotation.z = lerp(r.kneeR.rotation.z, kneeRz, kLeg);
-  r.kneeL.rotation.z = lerp(r.kneeL.rotation.z, kneeLz, kLeg);
+  lp.kR = lerp(lp.kR, kneeRz, kAtk); lp.kL = lerp(lp.kL, kneeLz, kAtk);
+  r.kneeR.rotation.z = lp.kR; r.kneeL.rotation.z = lp.kL;
+  if (f.state === 'walk' && f.onGround) {
+    const u = ((f.gaitPhase || 0) / (Math.PI * 2)) % 1;
+    const g = gaitShape(Math.abs(f.mv));
+    const joint = r.hips.position.y - GAIT.HIP_DROP;
+    const w = f.walkBlend;
+    const pairs = [[r.legR, r.kneeR, u], [r.legL, r.kneeL, (u + 0.5) % 1]];
+    for (let i = 0; i < 2; i++) {
+      const t = legAtPhase(pairs[i][2], g);
+      const k = legIK(t.x, joint - GAIT.SOLE - t.lift - footGround(f, t.x));
+      pairs[i][0].rotation.z = lerp(pairs[i][0].rotation.z, k.rz, w);
+      pairs[i][1].rotation.z = lerp(pairs[i][1].rotation.z, k.knee, w);
+    }
+    // stopping or attacking out of a stride blends on from the stride pose
+    lp.rR = r.legR.rotation.z; lp.rL = r.legL.rotation.z;
+    lp.kR = r.kneeR.rotation.z; lp.kL = r.kneeL.rotation.z;
+  } else if (f.onGround && f.state !== 'ko' && f.state !== 'knockdown' && f.state !== 'getup' && f.state !== 'jump') {
+    plantFeet(f, r);
+  }
 
   // hakama, sleeves, obi sash tail, and headband ribbon swing on their own springs
   r.skirt.rotation.x = spring(f.sp.cloth, skirtX, 90, 7, h);
@@ -5322,6 +5426,16 @@ if (btnStory) btnStory.addEventListener('click', () => StoryIntro.start());
 const btnSkipStory = $('btnSkipStory');
 if (btnSkipStory) btnSkipStory.addEventListener('click', () => StoryIntro.skip());
 
+/* bodies are solid; if one is pinned on a wall the other takes all of the push */
+function separateFighters(a, b) {
+  if (a.dead || b.dead || Math.abs(a.x - b.x) >= 0.55) return;
+  const dir = a.x < b.x ? -1 : 1;
+  const push = (0.55 - Math.abs(a.x - b.x)) / 2;
+  a.x = clamp(a.x + dir * push, -8.5, 8.5);
+  b.x = clamp(a.x - dir * 0.55, -8.5, 8.5);
+  a.x = clamp(b.x + dir * 0.55, -8.5, 8.5);
+  a.syncRig(); b.syncRig();
+}
 function loop(now) {
   requestAnimationFrame(loop);
   if (MobileGate.up) return;          // phones/tablets: no rendering at all
@@ -5344,13 +5458,7 @@ function loop(now) {
       Game.enemy.update(fdt, Game.player);
       Breakables.update(fdt);
       Projectiles.update(fdt);
-      if (Math.abs(Game.player.x - Game.enemy.x) < 0.55 && !Game.player.dead && !Game.enemy.dead) {
-        const push = (0.55 - Math.abs(Game.player.x - Game.enemy.x)) / 2;
-        const dir = Game.player.x < Game.enemy.x ? -1 : 1;
-        Game.player.x = clamp(Game.player.x + dir * push, -8.5, 8.5);
-        Game.enemy.x = clamp(Game.enemy.x - dir * push, -8.5, 8.5);
-        Game.player.syncRig(); Game.enemy.syncRig();
-      }
+      separateFighters(Game.player, Game.enemy);
     });
     if (Game.mode === 'fight') {
       if (Game.enemy.dead) endRound('player');
@@ -5415,7 +5523,7 @@ function loop(now) {
   // Auto-fit: distance is derived from how far apart the fighters are, so both
   // are always inside the frame no matter the window aspect ratio.
   const spread = Math.abs(Game.player.x - Game.enemy.x) / 2 + 1.6;
-  const needed = clamp(spread / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect || 16 / 9)), 5.9, 21);
+  const needed = clamp(spread / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect || 16 / 9)), 5.9, 30);   // 30: a narrow window at full arena separation
   camDist += (needed - camDist) * Math.min(1, dt * 4); // smooth dolly, no snapping
   let cx = midX * 0.9, cy = 1.62, cz = camDist;   // eye level
   let lookX = midX * 0.9, lookY = 1.02;
@@ -5427,7 +5535,7 @@ function loop(now) {
   const dist2 = Math.abs(Game.player.x - Game.enemy.x);
   const push = anyAttacking ? 0.85 : 0;
   const spreadBoost = clamp((dist2 - 1.6) * 0.6, 0, 2.4);
-  cz = clamp(cz - push + spreadBoost, 5.4, 21);
+  cz = clamp(cz - push + spreadBoost, 5.4, 30);
 
   // finisher: camera drops to the ground and watches the body come down
   if (cinematic) {
