@@ -132,9 +132,23 @@ const Sound = {
   guardBreak(x) { this.metalRing(rand(680, 780), 0.48, 0.32, x); this.noise(0.28, 0.26, 1100, 1.2); },
   counter() { this.metalRing(2100, 0.36, 0.2, 0); },
   bloodHeavy(x) { this.bloodHit(x); this.tone(70, 0.34, 'sine', 0.26, 40); this.noise(0.25, 0.28, 260, 0.5); },
-  footstep(land) {
-    if (land) this.noise(0.1, 0.16, rand(260, 340), 0.7);
-    else this.noise(0.055, rand(0.045, 0.065), rand(650, 1180), rand(1.1, 1.6));
+  footstep(land, surface) {
+    const s = surface || 'gravel';
+    if (s === 'wet') {
+      this.noise(land ? 0.14 : 0.08, land ? 0.2 : 0.09, rand(2200, 3200), 0.7);
+      this.noise(land ? 0.1 : 0.055, land ? 0.14 : 0.06, rand(420, 620), 0.9);
+    } else if (s === 'stone') {
+      this.noise(land ? 0.08 : 0.04, land ? 0.18 : 0.07, rand(1400, 2100), 1.8);
+      if (land) this.tone(190, 0.06, 'triangle', 0.08, 95);
+    } else if (s === 'wood') {
+      this.tone(rand(115, 145), land ? 0.11 : 0.07, 'triangle', land ? 0.16 : 0.08, 65);
+      this.noise(0.05, 0.06, rand(520, 740), 1.2);
+    } else if (s === 'packed') {
+      this.noise(land ? 0.11 : 0.06, land ? 0.17 : 0.06, rand(480, 760), 0.95);
+    } else {
+      if (land) this.noise(0.1, 0.16, rand(260, 340), 0.7);
+      else this.noise(0.055, rand(0.045, 0.065), rand(650, 1180), rand(1.1, 1.6));
+    }
   },
   armor() { this.noise(0.07, 0.05, rand(2100, 2700), 2.2); },
   // saya (scabbard) mouth: the blade slides out, then rings free
@@ -2315,6 +2329,327 @@ function newSprings() {
     obiTail: { x: 0, v: 0 }, bandTail: { x: 0, v: 0 }, fall: { x: 0, v: 0 } };
 }
 
+/* ================= Physics Architecture (Three.js r128 native) =================
+   Fixed-timestep accumulator, collision layer bitmasks, terrain surface/slope
+   sampling, multi-body articulated KO ragdoll constraints, destructible props
+   with tumbling debris, and ballistic kunai projectiles. */
+const PHYS_LAYERS = {
+  WORLD:      1 << 0,
+  PLAYER:     1 << 1,
+  ENEMY:      1 << 2,
+  BLADE:      1 << 3,
+  PROJECTILE: 1 << 4,
+  DEBRIS:     1 << 5,
+  BREAKABLE:  1 << 6
+};
+const PHYS_MATS = {
+  gravel: { name: 'gravel', friction: 0.82, restitution: 0.08 },
+  packed: { name: 'packed', friction: 0.90, restitution: 0.12 },
+  stone:  { name: 'stone',  friction: 0.72, restitution: 0.24 },
+  wet:    { name: 'wet',    friction: 0.52, restitution: 0.05 },
+  wood:   { name: 'wood',   friction: 0.68, restitution: 0.28 },
+  steel:  { name: 'steel',  friction: 0.22, restitution: 0.45 },
+  flesh:  { name: 'flesh',  friction: 0.78, restitution: 0.10 }
+};
+const Physics = {
+  FIXED_DT: 1 / 60,
+  MAX_SUBSTEPS: 3,
+  GRAVITY: 20,
+  acc: 0,
+  steps: 0,
+  canCollide(maskA, maskB) { return !!(maskA & maskB); },
+  /* returns ground height, slope dy/dx, surface type, and material properties */
+  sampleGround(x, z) {
+    const zz = z || 0;
+    // subtle raised packed-earth mound outside the dohyo edge so slope physics are tangible
+    const absX = Math.abs(x);
+    let y = 0, slope = 0;
+    if (absX > 6.6) {
+      const dx = absX - 6.6;
+      y = dx * dx * 0.045;
+      slope = Math.sign(x) * dx * 0.09;
+    }
+    // terrain material classification
+    let surface = 'gravel';
+    const inRain = (typeof Weather !== 'undefined' && Weather.rain > 0.32);
+    if (inRain) surface = 'wet';
+    else if (absX < 1.35 && zz < -2.4) surface = 'stone';
+    else if (absX <= 5.2 && Math.abs(zz) <= 2.4) surface = 'packed';
+    return { y, slope, surface, mat: PHYS_MATS[surface] || PHYS_MATS.gravel };
+  },
+  stepAccumulator(dt, fn) {
+    this.acc += Math.min(0.05, Math.max(0, dt));
+    let n = 0;
+    while (this.acc >= this.FIXED_DT && n < this.MAX_SUBSTEPS) {
+      fn(this.FIXED_DT);
+      this.acc -= this.FIXED_DT;
+      this.steps++;
+      n++;
+    }
+    return n;
+  },
+  /* articulated multi-body constraint state for KO / heavy knockdown ragdoll */
+  newRagdoll() {
+    return {
+      active: false, settled: false, t: 0,
+      pelvis: { y: 0, vy: 0, rz: 0, vrz: 0 },
+      torso:  { rx: 0, vrx: 0, rz: 0, vrz: 0 },
+      head:   { rx: 0, vrx: 0, rz: 0, vrz: 0 },
+      armR:   { rx: 0, vrx: 0, rz: 0, vrz: 0 },
+      armL:   { rx: 0, vrx: 0, rz: 0, vrz: 0 },
+      legR:   { rz: 0, vrz: 0, krz: 0 },
+      legL:   { rz: 0, vrz: 0, krz: 0 }
+    };
+  },
+  triggerRagdoll(f, impulseX, dir) {
+    const rd = f.ragdoll || (f.ragdoll = this.newRagdoll());
+    const sign = dir || 1;
+    rd.active = true; rd.settled = false; rd.t = 0;
+    rd.pelvis.vrz = 1.9 + Math.min(2.2, Math.abs(impulseX) * 0.35);
+    rd.torso.vrz = -sign * rand(1.4, 2.8);
+    rd.torso.vrx = rand(-1.2, 1.2);
+    rd.head.vrx = rand(2.2, 4.6);
+    rd.head.vrz = rand(-2.4, 2.4);
+    rd.armR.vrx = -rand(2.5, 4.5);
+    rd.armL.vrx = rand(2.0, 4.0);
+    rd.armR.vrz = rand(-2.0, 1.5);
+    rd.armL.vrz = rand(-1.5, 2.0);
+    rd.legR.vrz = rand(0.8, 2.2);
+    rd.legL.vrz = -rand(0.4, 1.6);
+  },
+  stepRagdoll(f, dt) {
+    const rd = f.ragdoll;
+    if (!rd || !rd.active) return;
+    rd.t += dt;
+    const g = this.sampleGround(f.x, 0);
+    const floorRot = Math.PI / 2 - 0.08;
+    // pelvis angular gravity + bounce restitution from terrain material
+    rd.pelvis.vrz += (1.1 + 9.2 * Math.sin(f.koRot)) * dt;
+    f.koRot += rd.pelvis.vrz * dt;
+    if (f.koRot >= floorRot) {
+      f.koRot = floorRot;
+      if (rd.pelvis.vrz > 1.1) {
+        rd.pelvis.vrz = -rd.pelvis.vrz * Math.max(0.18, g.mat.restitution + 0.14);
+        spawnDust(f.x - f.facing * 0.55, 5, 0.85);
+        Sound.footstep(true, g.surface);
+      } else {
+        rd.pelvis.vrz = 0;
+      }
+    }
+    // damped joint constraints for head, torso, and limbs
+    const damp = Math.exp(-5.2 * dt);
+    const dampLimb = Math.exp(-3.8 * dt);
+    const integrate = (j, min, max, d) => {
+      j.vrz = (j.vrz || 0) * d;
+      j.rz = clamp((j.rz || 0) + j.vrz * dt, min, max);
+      if (j.rz === min || j.rz === max) j.vrz *= -0.25;
+      if (j.vrx !== undefined) {
+        j.vrx *= d;
+        j.rx = clamp((j.rx || 0) + j.vrx * dt, min, max);
+        if (j.rx === min || j.rx === max) j.vrx *= -0.25;
+      }
+    };
+    integrate(rd.torso, -0.45, 0.45, damp);
+    integrate(rd.head, -0.75, 0.75, damp);
+    integrate(rd.armR, -1.45, 1.45, dampLimb);
+    integrate(rd.armL, -1.45, 1.45, dampLimb);
+    integrate(rd.legR, -0.55, 0.85, dampLimb);
+    integrate(rd.legL, -0.55, 0.85, dampLimb);
+    if (rd.t > 2.2 && Math.abs(rd.pelvis.vrz) < 0.05) rd.settled = true;
+  }
+};
+
+/* ================= Breakable Environmental Props & Debris ================= */
+const Breakables = {
+  items: [],
+  debris: [],
+  spots: [[-5.6, -1.35], [-6.2, 1.15], [5.6, -1.35], [6.2, 1.15]],
+  init() {
+    if (!webglOK || !scene) return;
+    const barrelMat = new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0x7c4f2b, roughness: 0.88 });
+    const hoopMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.48, metalness: 0.82 });
+    const geo = new THREE.CylinderGeometry(0.28, 0.26, 0.68, 12);
+    const hoopGeo = new THREE.TorusGeometry(0.275, 0.016, 6, 14);
+    this.items = this.spots.map(([x, z], i) => {
+      const grp = new THREE.Group();
+      const body = new THREE.Mesh(geo, barrelMat);
+      body.position.y = 0.34; body.castShadow = true; body.receiveShadow = true;
+      grp.add(body);
+      [0.16, 0.52].forEach(hy => {
+        const hoop = new THREE.Mesh(hoopGeo, hoopMat);
+        hoop.rotation.x = Math.PI / 2; hoop.position.y = hy;
+        grp.add(hoop);
+      });
+      grp.position.set(x, 0, z);
+      scene.add(grp);
+      return { id: i, x, z, radius: 0.38, hp: 1, broken: false, mesh: grp, layer: PHYS_LAYERS.BREAKABLE };
+    });
+  },
+  reset() {
+    for (let i = 0; i < this.items.length; i++) {
+      const it = this.items[i];
+      it.broken = false; it.hp = 1;
+      if (it.mesh) it.mesh.visible = true;
+    }
+    for (let i = 0; i < this.debris.length; i++) {
+      const d = this.debris[i];
+      if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
+    }
+    this.debris.length = 0;
+  },
+  shatter(item, dirX) {
+    if (!item || item.broken) return false;
+    item.broken = true;
+    if (item.mesh) item.mesh.visible = false;
+    Sound.footstep(true, 'wood');
+    Sound.noise(0.18, 0.24, 340, 0.8);
+    spawnDust(item.x, 10, 1.1);
+    const chunkMat = new THREE.MeshStandardMaterial({ color: 0x6e4423, roughness: 0.9 });
+    const count = 8;
+    for (let i = 0; i < count; i++) {
+      const d = {
+        x: item.x + rand(-0.18, 0.18), y: rand(0.18, 0.62), z: item.z + rand(-0.18, 0.18),
+        vx: (dirX || 1) * rand(1.4, 4.2) + rand(-1.4, 1.4),
+        vy: rand(2.2, 5.4),
+        vz: rand(-1.8, 1.8),
+        rx: rand(0, 6.28), ry: rand(0, 6.28),
+        vrx: rand(-9, 9), vry: rand(-9, 9),
+        life: 6.5, mesh: null, layer: PHYS_LAYERS.DEBRIS
+      };
+      if (webglOK && scene) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(rand(0.08, 0.22), rand(0.04, 0.11), rand(0.18, 0.36)), chunkMat);
+        m.position.set(d.x, d.y, d.z); m.castShadow = true;
+        scene.add(m); d.mesh = m;
+      }
+      this.debris.push(d);
+    }
+    return true;
+  },
+  testImpact(x, y, radius, dirX) {
+    let hit = false;
+    for (let i = 0; i < this.items.length; i++) {
+      const it = this.items[i];
+      if (it.broken) continue;
+      if (Math.abs(it.x - x) < it.radius + (radius || 0.35) && y < 1.35) {
+        if (this.shatter(it, dirX)) hit = true;
+      }
+    }
+    return hit;
+  },
+  update(dt) {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
+        this.debris.splice(i, 1);
+        continue;
+      }
+      const g = Physics.sampleGround(d.x, d.z);
+      d.vy -= Physics.GRAVITY * dt;
+      d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+      d.rx += d.vrx * dt; d.ry += d.vry * dt;
+      if (d.y < g.y + 0.04) {
+        d.y = g.y + 0.04;
+        if (Math.abs(d.vy) > 0.9) {
+          d.vy = -d.vy * PHYS_MATS.wood.restitution;
+          d.vx *= 0.68; d.vz *= 0.68; d.vrx *= 0.55; d.vry *= 0.55;
+        } else {
+          d.vy = 0; d.vx *= 0.86; d.vz *= 0.86; d.vrx *= 0.8; d.vry *= 0.8;
+        }
+      }
+      if (d.mesh) {
+        d.mesh.position.set(d.x, d.y, d.z);
+        d.mesh.rotation.set(d.rx, d.ry, 0);
+      }
+    }
+  }
+};
+
+/* ================= Physical Ballistic Projectiles (Kunai) ================= */
+const Projectiles = {
+  list: [],
+  spawnKunai(owner, dir) {
+    if (!owner || owner.dead || owner.stamina < 12) return null;
+    if ((owner.kunaiCd || 0) > 0) return null;
+    owner.stamina -= 12;
+    owner.kunaiCd = 1.1;
+    const d = dir || owner.facing || 1;
+    const p = {
+      owner, dir: d, x: owner.x + d * 0.45, y: owner.y + (owner.state === 'crouch' ? 0.98 : 1.34), z: 0,
+      vx: d * 13.5, vy: 1.45, stuck: false, life: 3.5, mesh: null,
+      layer: PHYS_LAYERS.PROJECTILE
+    };
+    if (webglOK && scene) {
+      const m = new THREE.Mesh(
+        new THREE.ConeGeometry(0.028, 0.28, 4),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.95 })
+      );
+      m.rotation.z = d > 0 ? -Math.PI / 2 : Math.PI / 2;
+      m.position.set(p.x, p.y, p.z); m.castShadow = true;
+      scene.add(m); p.mesh = m;
+    }
+    this.list.push(p);
+    Sound.whiff();
+    return p;
+  },
+  reset() {
+    for (let i = 0; i < this.list.length; i++) {
+      const p = this.list[i];
+      if (p.mesh && p.mesh.parent) p.mesh.parent.remove(p.mesh);
+    }
+    this.list.length = 0;
+  },
+  update(dt) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        if (p.mesh && p.mesh.parent) p.mesh.parent.remove(p.mesh);
+        this.list.splice(i, 1);
+        continue;
+      }
+      if (p.stuck) continue;
+      p.vy -= 9.8 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.mesh) {
+        p.mesh.position.set(p.x, p.y, p.z);
+        p.mesh.rotation.z = Math.atan2(p.vy, p.vx) - Math.PI / 2;
+      }
+      // shatter breakable barrels in flight
+      if (Breakables.testImpact(p.x, p.y, 0.16, p.dir)) {
+        p.life = 0;
+        continue;
+      }
+      // ground impact sticks into terrain
+      const g = Physics.sampleGround(p.x, p.z);
+      if (p.y <= g.y + 0.04) {
+        p.y = g.y + 0.04; p.stuck = true; p.vx = 0; p.vy = 0;
+        Sound.footstep(false, g.surface);
+        spawnDust(p.x, 3, 0.5);
+        continue;
+      }
+      // opponent hit / parry / deflection
+      const opp = p.owner === Game.player ? Game.enemy : Game.player;
+      if (opp && !opp.dead && Math.abs(opp.x - p.x) < 0.36 && p.y > opp.y + 0.35 && p.y < opp.y + (opp.state === 'crouch' ? 1.25 : 1.78)) {
+        const hitInfo = {
+          key: 'kunai', height: p.y > opp.y + 1.4 ? 'high' : 'mid',
+          stagger: 0.22, poise: 1, contactX: p.x, contactY: p.y, dirX: p.dir,
+          zone: p.y > opp.y + 1.48 ? 'head' : 'torso'
+        };
+        const r = opp.takeHit(rand(6, 9), p.owner, hitInfo);
+        if (r.result === 'blocked' || r.result === 'parry') {
+          p.dir = -p.dir; p.vx = -p.vx * 0.7; p.vy = 2.6;
+          spawnSparks(p.x, p.y, 0, 14);
+        } else if (r.result === 'hit') {
+          Game.stats.hits++;
+          p.life = 0;
+        }
+      }
+    }
+  }
+};
+
 class Fighter {
   constructor(x, facing, colors, name) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
@@ -2336,6 +2671,8 @@ class Fighter {
     this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.bladeVel = new THREE.Vector3(); this.bladeSpeed = 0; this.tipInit = false;
     this.bladeBlood = 0;
+    this.ragdoll = Physics.newRagdoll();
+    this.kunaiCd = 0;
     this.rig = webglOK ? buildFighter(colors) : null;
     this.ext = null;
     this.syncRig();
@@ -2389,6 +2726,8 @@ class Fighter {
     this.mv = 0; this.sp = newSprings();
     this.trailPts.length = 0; this.bladeSpeed = 0; this.tipInit = false; this.bladeVel.set(0, 0, 0);
     this.bladeBlood = 0;
+    this.ragdoll = Physics.newRagdoll();
+    this.kunaiCd = 0;
     if (this.rig && this.rig.edgeMat) this.rig.edgeMat.color.setHex(0xeef3f8).convertSRGBToLinear();
     if (this.rig && this.rig.bladeMat) this.rig.bladeMat.color.setHex(0xd3dbe4).convertSRGBToLinear();
     this.zone = null;
@@ -2703,6 +3042,7 @@ class Fighter {
     if (attacker.combo >= 2) showCombo(comboRank(attacker.combo) + ' RANK · ' + attacker.combo + ' HIT', attacker.combo >= 4 ? '#fbbf24' : '#22d3ee');
     if (this.hp <= 0) {
       this.sp.fall.v = 2.6; this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
+      Physics.triggerRagdoll(this, this.vx, attacker.facing);
       Sound.ko(); Game.shake(0.22);
       startCinematic('ko', this.x, this.facing);
       spawnBlood(this.x, 1.0, 0, attacker.facing, 130, 6);
@@ -2846,36 +3186,49 @@ class Fighter {
         if (this.stateT > 2.2) { this.state = 'idle'; this.stateT = 0; }
         break;
       case 'ko': {
-        const f = this.sp.fall, floor = Math.PI / 2 - 0.08;
-        f.v += (1 + 9 * Math.sin(this.koRot)) * dt;           // topples faster as it tips
-        this.koRot += f.v * dt;
-        if (this.koRot >= floor) { this.koRot = floor; f.v = f.v > 1.2 ? -f.v * 0.22 : 0; }
+        if (this.ragdoll && this.ragdoll.active) {
+          Physics.stepRagdoll(this, dt);
+        } else {
+          const f = this.sp.fall, floor = Math.PI / 2 - 0.08;
+          f.v += (1 + 9 * Math.sin(this.koRot)) * dt;
+          this.koRot += f.v * dt;
+          if (this.koRot >= floor) { this.koRot = floor; f.v = f.v > 1.2 ? -f.v * 0.22 : 0; }
+        }
         break;
       }
     }
 
-    // (footstep sound now fires from the gait block below: it used to fire here
-    // AND from a random roll there, which doubled every step's sound)
+    this.kunaiCd = Math.max(0, (this.kunaiCd || 0) - dt);
+    const groundInfo = Physics.sampleGround(this.x, 0);
 
-    // Gravity / jump
-    if (!this.onGround || this.y > 0) {
-      this.vy -= 20 * dt; this.y += this.vy * dt;
-      if (this.y <= 0) {
+    // Gravity / jump (respects terrain elevation & slope)
+    if (!this.onGround || this.y > groundInfo.y) {
+      this.vy -= Physics.GRAVITY * dt; this.y += this.vy * dt;
+      if (this.y <= groundInfo.y) {
         this.sp.lean.v += Math.min(2.5, -this.vy * 0.3); this.sp.cloth.v += 3;
-        this.y = 0; this.vy = 0; this.onGround = true; this.landT = 0.22;
+        this.y = groundInfo.y; this.vy = 0; this.onGround = true; this.landT = 0.22;
         for (let i = 0; i < 10; i++) {
-          spawnP(this.x + rand(-0.18, 0.18), 0.03, rand(-0.16, 0.16),
+          spawnP(this.x + rand(-0.18, 0.18), groundInfo.y + 0.03, rand(-0.16, 0.16),
             rand(-0.9, 0.9), rand(0.15, 0.8), rand(-0.5, 0.5), 0.45, 0.42, 0.36, 0.28, false);
         }
-        Sound.footstep(true);
+        Sound.footstep(true, groundInfo.surface);
         if (this.state === 'jump') this.state = 'idle';
       }
+    } else {
+      this.y = groundInfo.y;
     }
     if ((this.state === 'walk' || this.state === 'idle') && this.onGround) {
-      this.mv += (this.vx - this.mv) * Math.min(1, dt * (this.vx ? 14 : 22));
+      const accel = this.vx ? 14 * groundInfo.mat.friction : 22 * groundInfo.mat.friction;
+      this.mv += (this.vx - this.mv) * Math.min(1, dt * accel);
+      // subtle uphill/downhill slope force along the outer raised mound
+      if (Math.abs(groundInfo.slope) > 0.005) this.mv -= groundInfo.slope * 4.5 * dt;
     } else this.mv = this.vx;
     this.x += this.mv * dt;
     this.x = clamp(this.x, -8.5, 8.5);
+    // shatter wooden barrels on heavy swings, lunges, or knockbacks
+    if (this.state === 'attack' || Math.abs(this.mv) > 3.6) {
+      Breakables.testImpact(this.x + this.facing * 0.45, this.y + 0.7, 0.42, this.facing);
+    }
     // ---- gait ----
     // The stride phase advances with the distance actually covered, and the leg
     // swing amplitude is fixed. That combination is what keeps the planted foot
@@ -2890,7 +3243,9 @@ class Fighter {
         this.gaitPhase = (this.gaitPhase + omega * dt) % (Math.PI * 2);
         this.walkT = this.gaitPhase;
         // one footfall per half stride, locked to the phase that plants the foot
-        if (Math.floor(wasPhase / Math.PI) !== Math.floor(this.gaitPhase / Math.PI) && this.onGround) Sound.footstep();
+        if (Math.floor(wasPhase / Math.PI) !== Math.floor(this.gaitPhase / Math.PI) && this.onGround) {
+          Sound.footstep(false, groundInfo.surface);
+        }
       } else {
         // settle to a neutral stance when standing still
         const u = (this.gaitPhase / (Math.PI * 2)) % 1;
@@ -3124,7 +3479,7 @@ const Game = {
   hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
 };
 if (webglOK) {
-  buildWorld(); initParticles(); initPetals(); initEmbers(); Weather.init(); refreshEnvironment();
+  buildWorld(); initParticles(); initPetals(); initEmbers(); Weather.init(); Breakables.init(); refreshEnvironment();
   bootAssets();
   Game.player = new Fighter(-2.2, 1, { skin: 0xe8b48c, kimono: 0x233149, hakama: 0x1a2233,
   obi: 0xb08d3f, hair: 0x14100e, ring: 0x22d3ee }, 'YOU');
@@ -3158,6 +3513,7 @@ window.addEventListener('keydown', e => {
   if (k === 'e') { attackQueued = true; pendingAttack = 'kick'; }       // E = guard-break snap kick
   if (k === 'r') { attackQueued = true; pendingAttack = 'pommel'; }     // R = close-range pommel strike
   if (k === 'c' && Game.player) Game.player.feint();                    // C = cancel wind-up (feint)
+  if (k === 't' && Game.mode === 'fight' && Game.player) Projectiles.spawnKunai(Game.player); // T = throw kunai
   if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; } else { dashQueued = true; dashQueueT = QUEUE_LIFE; } }
   if (k === 'w' || k === 'arrowup') jumpQueued = true;
   if (k === ' ') { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; return; }   // space = dodge
@@ -3337,6 +3693,7 @@ function startMatch() {
 let roundFightT = 0, roundNextT = 0;      // so leaving the match can cancel them
 function startRound() {
   Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
+  Breakables.reset(); Projectiles.reset();
   // iaido draw on the "ROUND N" beat, so the blades are out exactly as FIGHT! lands
   Game.player.startDraw(); Game.enemy.startDraw();
   Game.timer = 60; Game.timerAcc = 0; Game.mode = 'intro'; Game.fighting = false;
@@ -3935,6 +4292,14 @@ function poseFighter(f, t, dt) {
     legRz = 0.36 * rest + 0.5 * buckle; kneeRz = -0.75 * rest - 0.8 * buckle;   // one knee stays bent
     legLz = -0.06 * rest + 0.3 * buckle; kneeLz = -0.08 * rest - 1.0 * buckle;
     legRx = 0.16 * rest; legLx = -0.2 * rest;
+    if (f.ragdoll && f.ragdoll.active) {
+      const rd = f.ragdoll;
+      torX += rd.torso.rx || 0; torZ += rd.torso.rz || 0;
+      headX += rd.head.rx || 0; headY += (rd.head.rz || 0) * 0.65;
+      shRx += rd.armR.rx || 0; shRz += rd.armR.rz || 0;
+      shLx += rd.armL.rx || 0; shLz += rd.armL.rz || 0;
+      legRz += rd.legR.rz || 0; legLz += rd.legL.rz || 0;
+    }
     wristZ = 0;
   } else {
     /* ---------- idle: settle, breathe, shift weight ---------- */
@@ -4522,16 +4887,20 @@ function loop(now) {
 
   if (Game.mode === 'fight' || Game.mode === 'intro' || Game.mode === 'roundEnd') {
     readPlayerInput();
-    Game.ai.update(dt, Game.player);
-    Game.player.update(dt, Game.enemy);
-    Game.enemy.update(dt, Game.player);
-    if (Math.abs(Game.player.x - Game.enemy.x) < 0.55 && !Game.player.dead && !Game.enemy.dead) {
-      const push = (0.55 - Math.abs(Game.player.x - Game.enemy.x)) / 2;
-      const dir = Game.player.x < Game.enemy.x ? -1 : 1;
-      Game.player.x = clamp(Game.player.x + dir * push, -8.5, 8.5);
-      Game.enemy.x = clamp(Game.enemy.x - dir * push, -8.5, 8.5);
-      Game.player.syncRig(); Game.enemy.syncRig();
-    }
+    Physics.stepAccumulator(dt, fdt => {
+      Game.ai.update(fdt, Game.player);
+      Game.player.update(fdt, Game.enemy);
+      Game.enemy.update(fdt, Game.player);
+      Breakables.update(fdt);
+      Projectiles.update(fdt);
+      if (Math.abs(Game.player.x - Game.enemy.x) < 0.55 && !Game.player.dead && !Game.enemy.dead) {
+        const push = (0.55 - Math.abs(Game.player.x - Game.enemy.x)) / 2;
+        const dir = Game.player.x < Game.enemy.x ? -1 : 1;
+        Game.player.x = clamp(Game.player.x + dir * push, -8.5, 8.5);
+        Game.enemy.x = clamp(Game.enemy.x - dir * push, -8.5, 8.5);
+        Game.player.syncRig(); Game.enemy.syncRig();
+      }
+    });
     if (Game.mode === 'fight') {
       if (Game.enemy.dead) endRound('player');
       else if (Game.player.dead) endRound('enemy');
@@ -4542,6 +4911,8 @@ function loop(now) {
     }
   } else {
     Game.player.stateT += dt; Game.enemy.stateT += dt;
+    Breakables.update(dt);
+    Projectiles.update(dt);
   }
 
   poseFighter(Game.player, now, dt);
