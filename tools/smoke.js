@@ -1262,4 +1262,34 @@ check('both visible at maximum arena separation',
     (T.scene.userData.wind || []).length >= 80, 'windObjs=' + (T.scene.userData.wind || []).length);
 }
 
+/* ---------------- 14. realism pass 2 ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  check('sakura canopies use layered blossom cluster cards',
+    /function sakuraClusterTexture/.test(src) && /alphaTest: 0\.35/.test(src));
+  check('rain creates expanding ground ripple rings',
+    Array.isArray(T.Weather.ripples) && T.Weather.ripples.length >= 12);
+  check('fighters have trailing obi sash and headband ribbons',
+    !!(T.Game.player.rig.obiTail && T.Game.player.rig.bandTail));
+  check('katana blade is a smooth single ExtrudeGeometry mesh',
+    /new THREE\.ExtrudeGeometry\(bladeShape/.test(src));
+  check('snap kick and pommel strike are wired in ATTACKS and poses',
+    !!(T.ATTACKS.kick && T.ATTACKS.pommel && T.ATTACKS.kick.blunt && T.ATTACKS.pommel.blunt));
+  check('wind-up feint cancels an attack cleanly back to idle', (() => {
+    const p = T.Game.player;
+    p.reset(-2.2, 1);
+    const started = p.startAttack('heavy');
+    const feinted = p.feint();
+    return started && feinted && p.state === 'idle' && p.atk === null;
+  })());
+  check('kick shoves a close opponent back and deals blunt damage', (() => {
+    const p = T.Game.player, e = T.Game.enemy;
+    p.reset(0, 1); e.reset(1.0, -1);
+    const hp0 = e.hp;
+    p.startAttack('kick');
+    p.update(0.08, e);
+    return e.hp < hp0 && e.vx > 2.5;
+  })());
+}
+
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
