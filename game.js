@@ -428,6 +428,13 @@ function setArena(key) {
     scene.userData.cloudMat.opacity = arena === 'night' ? 0.14 : (arena === 'day' ? 0.28 : 0.2);
   }
   if (L && L.halo) L.halo.visible = arena !== 'day';
+  if (scene.userData.sunbeams) {
+    scene.userData.sunbeams.visible = arena !== 'night';
+    if (scene.userData.beamMat) {
+      scene.userData.beamMat.color.setHex(arena === 'day' ? 0xfff6e0 : 0xffcfa0).convertSRGBToLinear();
+      scene.userData.beamMat.opacity = arena === 'day' ? 0.09 : 0.14;
+    }
+  }
   if (renderer) renderer.toneMappingExposure = a.exposure;
   refreshEnvironment();
   return arena;
@@ -784,15 +791,47 @@ function buildWorld() {
   sunLight.position.set(12, 14, 7);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.left = -14; sunLight.shadow.camera.right = 14;
-  sunLight.shadow.camera.top = 11; sunLight.shadow.camera.bottom = -7;
-  sunLight.shadow.camera.far = 46; sunLight.shadow.bias = -0.0004;
+  // tighter frustum centered on the duel target nearly doubles shadow crispness on armor & blades
+  sunLight.shadow.camera.left = -8.5; sunLight.shadow.camera.right = 8.5;
+  sunLight.shadow.camera.top = 7.5; sunLight.shadow.camera.bottom = -4.5;
+  sunLight.shadow.camera.far = 42; sunLight.shadow.bias = -0.00035;
   scene.add(sunLight);
+  scene.add(sunLight.target);
   const bounce = new THREE.DirectionalLight(0xff9a5c, 0.22); // warm ground bounce
   bounce.position.set(-7, 1, -5); scene.add(bounce);
   // cool rim light from behind: carves the silhouettes out of the warm backdrop
   const rim = new THREE.DirectionalLight(0x9ec8ff, 0.6);
   rim.position.set(-6, 8, -16); scene.add(rim);
+
+  // subtle volumetric sunbeams streaming past the torii gate (sunset & day)
+  const beamGroup = new THREE.Group();
+  const beamTex = (function () {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 256;
+    const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, 'rgba(255,220,170,0)');
+    gr.addColorStop(0.28, 'rgba(255,220,170,0.45)');
+    gr.addColorStop(1, 'rgba(255,220,170,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 256);
+    const gx = g.createLinearGradient(0, 0, 64, 0);
+    gx.addColorStop(0, 'rgba(0,0,0,1)'); gx.addColorStop(0.5, 'rgba(0,0,0,0)'); gx.addColorStop(1, 'rgba(0,0,0,1)');
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = gx; g.fillRect(0, 0, 64, 256);
+    return new THREE.CanvasTexture(c);
+  })();
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffd7a0, map: beamTex, transparent: true, opacity: 0.14,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false
+  });
+  [[-3.8, 5.2, -10.5, 2.8], [0.4, 5.6, -11.2, 3.4], [4.2, 5.0, -10.2, 2.6]].forEach(([bx, by, bz, w]) => {
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(w, 12.5), beamMat);
+    beam.position.set(bx, by, bz);
+    beam.rotation.z = -0.36;
+    beamGroup.add(beam);
+  });
+  scene.add(beamGroup);
+  scene.userData.sunbeams = beamGroup;
+  scene.userData.beamMat = beamMat;
 
   // handles for the quality/time-of-day systems
   scene.userData.lights = { sun: sunLight, hemi, amb, fill, bounce, rim, sunDisc: sun, halo };
@@ -2175,6 +2214,11 @@ function buildFighter(colors) {
 
   // materials that light up when this fighter takes a hit
   rig.flashMats = [skin, skinShadow, hair, kimono, hakama, obi, leather];
+  // materials that darken and turn glossy when soaked by rain
+  rig.wetMats = [
+    { m: kimono, dry: 0.95 }, { m: hakama, dry: 0.96 },
+    { m: obi, dry: 0.9 }, { m: lacquer, dry: 0.28 }, { m: leather, dry: 0.8 }
+  ];
   rig.contact = makeContactShadow();
 
   return rig;
@@ -2856,9 +2900,25 @@ class Fighter {
       this.stepPhase = this.gaitPhase;
     }
     if (this.state === 'hit' || this.state === 'ko' || this.state === 'block' ||
-        this.state === 'stagger' || this.state === 'dodge') this.vx -= this.vx * Math.min(1, 8 * dt);
+        this.state === 'stagger' || this.state === 'dodge') {
+      // wet gravel in heavy rain lets hard knockbacks and stops slide slightly farther
+      const slipK = (typeof Weather !== 'undefined' && Weather.rain > 0.3) ? lerp(8, 5.4, Weather.rain) : 8;
+      this.vx -= this.vx * Math.min(1, slipK * dt);
+    }
+    if (this.onGround && Math.abs(this.mv) > 4.2 && Math.random() < 0.35) {
+      spawnDust(this.x - Math.sign(this.mv) * 0.14, 1, 0.55);
+    }
     if (Math.abs(this.vx) < 0.05 && this.state !== 'walk' && this.state !== 'attack') this.vx = 0;
     if (this.state !== 'attack') this.sampleBlade();
+
+    // Cold exhaled breath wisps at night or in rain (more frequent when tired)
+    this.breathT = (this.breathT || 0) - dt;
+    if (!this.dead && this.rig && (arena === 'night' || (typeof Weather !== 'undefined' && Weather.rain > 0.35)) && this.breathT <= 0) {
+      this.breathT = this.stamina < 35 ? rand(0.55, 0.9) : rand(1.4, 2.3);
+      spawnP(this.x + this.facing * 0.14, this.y + (this.state === 'crouch' ? 1.24 : 1.56), 0,
+        this.facing * rand(0.22, 0.45), rand(0.28, 0.55), rand(-0.08, 0.08),
+        rand(0.65, 1.0), 0.85, 0.90, 0.96, false);
+    }
 
     // Blood drips when badly wounded
     this.dripT -= dt;
@@ -3053,9 +3113,13 @@ const Game = {
   time: 0, mode: 'menu', fighting: false,
   player: null, enemy: null, ai: null, diff: 'normal',
   pWins: 0, eWins: 0, round: 1, timer: 60, timerAcc: 0,
-  shakeMag: 0, hitstopT: 0, timeScale: 1,
+  shakeMag: 0, hitstopT: 0, timeScale: 1, fovKick: 0,
   stats: { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0 },
-  shake(m) { if (!Settings.shake) return; this.shakeMag = Math.max(this.shakeMag, m); },
+  shake(m) {
+    if (!Settings.shake) return;
+    this.shakeMag = Math.max(this.shakeMag, m);
+    if (m >= 0.08) this.fovKick = Math.max(this.fovKick, Math.min(4.2, m * 24));
+  },
   training: false,
   hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
 };
@@ -4059,6 +4123,14 @@ function poseFighter(f, t, dt) {
       r.flashMats[i].emissive.setRGB(fl * 0.62, fl * 0.07, fl * 0.05);
     }
   }
+  // wet armor and cloth sheen when caught in rain
+  if (r.wetMats && typeof Weather !== 'undefined') {
+    const wet = Weather.rain || 0;
+    for (let i = 0; i < r.wetMats.length; i++) {
+      const wm = r.wetMats[i];
+      wm.m.roughness = lerp(wm.dry, Math.min(wm.dry, 0.22), wet * 0.72);
+    }
+  }
 }
 
 /* ================= asset pack boot ================= */
@@ -4562,6 +4634,31 @@ function loop(now) {
   camState.ly += (lookY - camState.ly) * (cinematic ? 1 : 1 - Math.exp(-10 * dt));
   camera.position.set(camState.x, camState.y, camState.z);
   camera.lookAt(camState.lx, camState.ly, 0);
+
+  // smooth camera FOV punch on heavy impacts, parries, clashes, and KO blows
+  const baseFov = (camera.aspect || 16 / 9) < 1 ? 58 : 44;
+  if (Game.fovKick > 0.01) {
+    Game.fovKick *= Math.pow(0.002, realDt);
+    camera.fov = baseFov - Game.fovKick;
+    camera.updateProjectionMatrix();
+  } else if (Math.abs(camera.fov - baseFov) > 0.05) {
+    Game.fovKick = 0;
+    camera.fov = baseFov;
+    camera.updateProjectionMatrix();
+  }
+
+  // keep the tightened shadow frustum centered on both fighters + subtle candle flicker on lanterns
+  const L = scene.userData.lights;
+  if (L) {
+    if (L.sun && L.sun.target) {
+      L.sun.target.position.set(midX, 0.8, 0);
+      L.sun.position.set(midX + 12, 14, 7);
+    }
+    const baseL = (ARENAS[arena] || ARENAS.sunset).lantern || 1.0;
+    const flick = 1 + Math.sin(now * 0.009) * 0.07 + Math.sin(now * 0.023 + 1.4) * 0.04;
+    if (L.lantern) L.lantern.intensity = baseL * flick;
+    if (L.lanternR) L.lanternR.intensity = baseL * (1 + Math.sin(now * 0.011 + 2.2) * 0.07 + Math.sin(now * 0.021) * 0.04);
+  }
 
   renderer.render(scene, camera);
   framesRendered++;
