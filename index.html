@@ -17,6 +17,7 @@
     <div class="logo">⚔️ BLADE <span>DUEL 3D</span></div>
     <div class="top-actions">
       <button id="btnPause" class="icon-btn" title="Pause (P)">⏸</button>
+      <button id="btnExit" class="icon-btn exit-btn hidden" title="Exit the duel (Esc)">✕</button>
       <button id="btnBlood" class="icon-btn" title="Toggle blood effects">🩸</button>
       <button id="btnSound" class="icon-btn" title="Toggle sound">🔊</button>
       <button id="btnHelp" class="icon-btn" title="How to play">?</button>
@@ -27,7 +28,10 @@
   <main class="stage-wrap">
     <div id="stage" class="stage">
       <canvas id="game"></canvas>
+      <div id="grade"></div>
+      <div id="grain"></div>
       <div id="bloodVignette"></div>
+      <div id="impactFlash"></div>
       <div id="webglError" class="webgl-error hidden">⚠️ Your browser couldn't start WebGL (3D). Please try Chrome, Edge, Firefox or Safari with hardware acceleration enabled.</div>
 
       <!-- HUD -->
@@ -57,7 +61,7 @@
         <div class="home-wrap">
           <div class="home-main">
             <div class="home-badge">3D SWORD FIGHT ARENA</div>
-            <h1 class="home-title">BLADE <em>DUEL</em><span class="home-ver">3D</span></h1>
+            <h1 class="home-title"><span class="home-crest" aria-hidden="true"></span>BLADE <em>DUEL</em><span class="home-ver">3D</span></h1>
             <p class="home-sub">THE OLD DOJO &nbsp;·&nbsp; SUNSET DUEL</p>
             <p class="home-lede">A sunset dojo beneath Mt. Fuji. Steel, sakura and blood.<br/>Face the ronin and master the blade.</p>
 
@@ -117,8 +121,28 @@
         </div>
       </div>
 
-      <!-- Pause hint -->
-      <div id="paused" class="paused hidden">⏸ PAUSED — press P to resume</div>
+      <!-- Pause menu -->
+      <div id="paused" class="overlay pause-menu hidden">
+        <div class="panel pause-panel">
+          <div class="panel-badge">MATCH PAUSED</div>
+          <h2 class="pause-title">PAUSED</h2>
+          <p class="tagline" id="pauseSub">The dojo waits. Press P to resume.</p>
+          <button id="btnResume" class="btn-primary">▶ &nbsp;RESUME</button>
+          <button id="btnPauseExit" class="btn-ghost btn-danger">✕ &nbsp;EXIT TO HOME</button>
+          <p class="pause-hint"><kbd>Esc</kbd> pause &nbsp;·&nbsp; <kbd>P</kbd> pause &nbsp;·&nbsp; <kbd>Enter</kbd> start</p>
+        </div>
+      </div>
+
+      <!-- Exit confirmation -->
+      <div id="exitConfirm" class="overlay exit-confirm hidden">
+        <div class="panel small exit-panel">
+          <div class="panel-badge danger">LEAVE THE DUEL</div>
+          <h2>Exit to the dojo?</h2>
+          <p class="tagline">This match will be abandoned — your round score is lost.</p>
+          <button id="btnExitYes" class="btn-primary btn-danger">✕ &nbsp;EXIT TO HOME</button>
+          <button id="btnExitNo" class="btn-ghost">KEEP FIGHTING</button>
+        </div>
+      </div>
     </div>
 
     <!-- Mobile controls -->

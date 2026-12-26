@@ -33,7 +33,7 @@ function fakeEl(id) {
       click() { (this._h.click || []).forEach(fn => fn({})); },
       clientWidth: 1280, clientHeight: 720,
     };
-    if (['paused', 'hud', 'help', 'gameover', 'webglError', 'announce', 'combo'].includes(id)) el.classList._s.add('hidden');
+    if (['paused', 'hud', 'help', 'gameover', 'webglError', 'announce', 'combo', 'exitConfirm', 'btnExit'].includes(id)) el.classList._s.add('hidden');
     elements[id] = el;
   }
   return elements[id];
@@ -198,6 +198,22 @@ for (let i = 0; i < 90; i++) {
 check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >= 0 && landCrouch > 0.1,
   'peak=' + peakY.toFixed(2) + 'm landedAfter=' + landedAt + 'f landT=' + landCrouch.toFixed(2));
 
+/* impact feedback */
+{
+  T.Game.player.flashT = 0;
+  T.Game.enemy.hp = 90; T.Game.enemy.blocking = false; T.Game.enemy.state = 'idle';
+  T.Game.enemy.takeHit(6, T.Game.player, false);
+  const em = T.Game.enemy.rig.flashMats[0].emissive;
+  const litDuringHitstop = em.r > 0.05;      // visible while the game freezes
+  frame(6);
+  check('a clean hit flashes the struck body (visible during hitstop)',
+    litDuringHitstop && T.Game.enemy.flashT > 0,
+    'shownDuringFreeze=' + litDuringHitstop + ' flashT=' + T.Game.enemy.flashT.toFixed(2) + ' emissiveR=' + em.r.toFixed(2));
+  frame(20);
+  check('the flash fades out', T.Game.enemy.rig.flashMats[0].emissive.r < 0.03,
+    'emissiveR=' + T.Game.enemy.rig.flashMats[0].emissive.r.toFixed(3));
+}
+
 /* ---------------- 4. KO + blood ---------------- */
 const roundBefore = T.Game.round, pWinsBefore = T.Game.pWins;
 T.Game.enemy.hp = 1; T.Game.enemy.blocking = false; T.Game.enemy.state = 'idle'; T.Game.enemy.stamina = 100;
@@ -244,7 +260,61 @@ frame(60);
 check('both visible at maximum arena separation',
   onScreen(T.Game.player.rig.group) && onScreen(T.Game.enemy.rig.group), 'camZ=' + T.camera.position.z.toFixed(1));
 
-/* ---------------- 7. no japanese text anywhere ---------------- */
+/* ---------------- 7. exit flow ---------------- */
+{
+  T.Game.mode = 'fight'; T.Game.fighting = true; frame(3);
+  const exitBtn = document.getElementById('btnExit');
+  check('exit button appears during a match', !exitBtn.classList.contains('hidden'));
+
+  exitBtn.click(); frame(2);
+  const confirm = document.getElementById('exitConfirm');
+  check('exit asks for confirmation first', !confirm.classList.contains('hidden'),
+    'pause menu hidden=' + document.getElementById('paused').classList.contains('hidden'));
+
+  document.getElementById('btnExitNo').click(); frame(2);
+  check('KEEP FIGHTING closes the dialog', confirm.classList.contains('hidden'));
+
+  document.getElementById('btnExit').click(); frame(2);
+  document.getElementById('btnExitYes').click(); frame(5);
+  const menuEl = document.getElementById('menu'), hudEl = document.getElementById('hud');
+  check('EXIT TO HOME returns to the home screen',
+    !menuEl.classList.contains('hidden') && hudEl.classList.contains('hidden') && T.Game.mode === 'menu',
+    'mode=' + T.Game.mode);
+  check('exit resets the match state',
+    T.Game.pWins === 0 && T.Game.eWins === 0 && T.Game.round === 1 && !T.Game.player.dead,
+    'round=' + T.Game.round + ' wins=' + T.Game.pWins + '-' + T.Game.eWins);
+  check('exit hides the exit button again', exitBtn.classList.contains('hidden'));
+  check('render loop still runs after exiting', (T.renderer.frames || 0) > 0);
+
+  global.__key('keydown', 'Enter'); frame(3);
+  check('Enter starts a fresh duel after exiting',
+    T.Game.mode === 'intro' || T.Game.mode === 'fight', 'mode=' + T.Game.mode);
+
+  // pause menu offers its own exit
+  frame(120);
+  document.getElementById('btnPause').click(); frame(2);
+  const pauseMenu = document.getElementById('paused');
+  check('pause menu opens with resume + exit', !pauseMenu.classList.contains('hidden'));
+  document.getElementById('btnPauseExit').click(); frame(2);
+  check('pause menu exit raises the confirm dialog', !document.getElementById('exitConfirm').classList.contains('hidden'));
+  document.getElementById('btnExitYes').click(); frame(3);
+  check('exit from the pause menu lands on home', !menuEl.classList.contains('hidden') && T.Game.mode === 'menu');
+}
+
+/* ---------------- 8. realism layers ---------------- */
+{
+  let blobs = 0, embers = 0, rim = 0;
+  T.scene.traverse(o => {
+    if (o.isMesh && o.geometry && o.geometry.type === 'PlaneGeometry' && o.material.color && o.material.color.getHex() === 0x000000) blobs++;
+    if (o.isPoints && o.material.blending === THREE.AdditiveBlending) embers++;
+    if (o.isDirectionalLight && o.color.getHex() === 0x9ec8ff) rim++;
+  });
+  check('each fighter has a soft contact shadow', blobs >= 2, 'blobs=' + blobs);
+  check('arena has floating embers/dust', embers >= 1, 'point clouds=' + embers);
+  check('cool rim light separates the fighters', rim >= 1);
+}
+
+/* ---------------- 9. no japanese text anywhere ---------------- */
 {
   const cjk = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/;
   const bad = [];
