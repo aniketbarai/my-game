@@ -423,6 +423,28 @@ function applyQuality(q) {
   resizeRenderer();
 }
 let particleBudget = 1, emberCap = 160;
+/* Adaptive quality governor: steps down high -> medium -> low if sustained frame time exceeds 28 ms */
+const AdaptivePerf = {
+  enabled: true, acc: 0, frames: 0, cooldown: 0, avgMs: 16.6, drops: 0,
+  sample(dt) {
+    if (!this.enabled || dt <= 0 || dt > 0.25) return null;
+    this.cooldown = Math.max(0, this.cooldown - dt);
+    this.acc += dt; this.frames++;
+    if (this.acc < 2.0) return null;
+    this.avgMs = (this.acc / this.frames) * 1000;
+    this.acc = 0; this.frames = 0;
+    if (this.cooldown <= 0 && this.avgMs > 28) {
+      const next = quality === 'high' ? 'medium' : (quality === 'medium' ? 'low' : null);
+      if (next) {
+        applyQuality(next);
+        this.drops++;
+        this.cooldown = 6.0;
+        return next;
+      }
+    }
+    return null;
+  }
+};
 
 const ARENAS = {
   sunset: { label: 'Sunset', sun: 0xffcf9a, sunI: 1.35, hemiSky: 0xb9c4f0, hemiI: 0.8, amb: 0.18,
@@ -1249,6 +1271,7 @@ function spawnSparks(x, y, z, count) {
   }
 }
 function updateParticles(dt) {
+  let bloodDirty = false, sparkDirty = false;
   for (let i = 0; i < MAXP; i++) {
     const p = parts[i];
     if (!p.alive) continue;
@@ -1257,6 +1280,7 @@ function updateParticles(dt) {
       p.alive = false;
       pPos[i * 3 + 1] = -999;
       if (sPos) sPos[i * 3 + 1] = -999;
+      if (p.blood) bloodDirty = true; else sparkDirty = true;
       continue;
     }
     p.vy -= 13 * dt;
@@ -1267,17 +1291,22 @@ function updateParticles(dt) {
       p.alive = false;
       pPos[i * 3 + 1] = -999;
       if (sPos) sPos[i * 3 + 1] = -999;
+      if (p.blood) bloodDirty = true; else sparkDirty = true;
       continue;
     }
     if (p.blood) {
       pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z;
+      bloodDirty = true;
     } else if (sPos) {
       sPos[i * 3] = p.x; sPos[i * 3 + 1] = p.y; sPos[i * 3 + 2] = p.z;
+      sparkDirty = true;
     }
   }
-  pGeo.attributes.position.needsUpdate = true;
-  pGeo.attributes.color.needsUpdate = true;
-  if (sGeo) {
+  if (bloodDirty) {
+    pGeo.attributes.position.needsUpdate = true;
+    pGeo.attributes.color.needsUpdate = true;
+  }
+  if (sparkDirty && sGeo) {
     sGeo.attributes.position.needsUpdate = true;
     sGeo.attributes.color.needsUpdate = true;
   }
@@ -1595,7 +1624,10 @@ const CLIP_MAP = {
   heavy:    ['heavy', 'attack_heavy', 'slash_heavy', 'SwordSlashHeavy', 'heavy_attack', 'Smash'],
   overhead: ['overhead', 'attack_overhead', 'slash_down', 'OverheadSlash'],
   low:      ['low', 'attack_low', 'slash_low', 'LowSweep'],
-  dash:     ['dash', 'attack_dash', 'thrust', 'Lunge', 'Stinger']
+  dash:     ['dash', 'attack_dash', 'thrust', 'Lunge', 'Stinger'],
+  crouch:   ['crouch', 'Crouch', 'crouch_idle', 'CrouchIdle', 'duck'],
+  kick:     ['kick', 'Kick', 'front_kick', 'FrontKick', 'mma kick'],
+  pommel:   ['pommel', 'Pommel', 'elbow', 'bash', 'strike']
 };
 
 /* states that must not loop: they play once and hold their last frame */
@@ -1783,6 +1815,24 @@ class ExternalRig {
     this.hips = findBone(root, BONE_ALIASES.hips);
     this.head = findBone(root, BONE_ALIASES.head);
     this.trail = makeBladeTrail();
+    // mount hilt + tip tracking nodes onto the right hand bone so swept sword physics work on GLB rigs
+    if (this.handR) this.attachWeapon(this.opts.weapon || {});
+  }
+
+  attachWeapon(spec) {
+    if (!this.handR) return false;
+    const len = (spec && spec.bladeLength) || 0.78;
+    const off = (spec && spec.hiltOffset) || [0, 0, 0];
+    const hilt = new THREE.Object3D();
+    hilt.position.set(off[0] || 0, off[1] || 0, off[2] || 0);
+    if (spec && spec.mesh) hilt.add(spec.mesh);
+    const tip = new THREE.Object3D();
+    tip.position.set(0, len, 0);
+    hilt.add(tip);
+    this.handR.add(hilt);
+    this.hilt = hilt;
+    this.tip = tip;
+    return true;
   }
 
   play(state, opts) {
@@ -2325,9 +2375,9 @@ function pointSegDist(p, a, b) {
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 function segSegDist(p1, q1, p2, q2) {
-  const u = new THREE.Vector3().subVectors(q1, p1);
-  const v = new THREE.Vector3().subVectors(q2, p2);
-  const w = new THREE.Vector3().subVectors(p1, p2);
+  const u = _sv.a.subVectors(q1, p1);
+  const v = _sv.b.subVectors(q2, p2);
+  const w = _sv.c.subVectors(p1, p2);
   const a = u.dot(u), b = u.dot(v), c = v.dot(v), d = u.dot(w), e = v.dot(w);
   const D = a * c - b * b;
   let sc, tc;
@@ -2335,7 +2385,7 @@ function segSegDist(p1, q1, p2, q2) {
   else { sc = (b * e - c * d) / D; tc = (a * e - b * d) / D; }
   sc = clamp(sc, 0, 1); tc = clamp(tc, 0, 1);
   // one refinement pass after clamping
-  const d1 = new THREE.Vector3().copy(w).addScaledVector(u, sc).addScaledVector(v, -tc);
+  const d1 = _sv.d.copy(w).addScaledVector(u, sc).addScaledVector(v, -tc);
   return d1.length();
 }
 
@@ -3543,10 +3593,14 @@ class AI {
   }
   chooseAttack(dist) {
     const f = this.f, d = this.d;
-    const tired = Game.player && Game.player.stamina < 30;
+    const p = Game.player;
+    const tired = p && p.stamina < 30;
+    const guarding = p && p.blocking;
     const r = Math.random();
-    if (tired && f.stamina > 26 && r < 0.45) return 'heavy';          // punish stamina
-    if (dist < 1.05 && r < 0.22) return 'low';                        // sweep up close
+    if (guarding && dist < 1.38 && f.stamina > 18 && r < 0.36) return 'kick';    // break turtling guards
+    if (dist < 1.0 && f.stamina > 12 && r < 0.14) return 'pommel';              // quick close-range stun
+    if (tired && f.stamina > 26 && r < 0.45) return 'heavy';                    // punish stamina
+    if (dist < 1.05 && r < 0.22) return 'low';                                  // sweep up close
     if (dist > 1.15 && dist < 1.6 && r < 0.3 && f.stamina > 20) return 'overhead';
     if (r < 0.16 && f.stamina > 28) return 'heavy';
     return 'light';
@@ -5064,6 +5118,7 @@ function loop(now) {
   if (Game.timeScale && Game.timeScale !== 1) dt *= Game.timeScale;
   updateCinematic(realDt);
   updateFocus(realDt);
+  if (typeof AdaptivePerf !== 'undefined') AdaptivePerf.sample(realDt);
   if (paused) { renderer.render(scene, camera); return; }
   Game.time += dt;
   if (Game.hitstopT > 0) { Game.hitstopT -= dt; renderer.render(scene, camera); return; }
