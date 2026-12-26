@@ -3,29 +3,31 @@
   --cyan:#22d3ee; --red:#f43f5e; --gold:#fbbf24; --text:#e5e7eb; --muted:#9ca3af;
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:'Rajdhani',system-ui,sans-serif;min-height:100%;}
+html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:'Rajdhani',system-ui,sans-serif;}
 body{background:radial-gradient(1200px 600px at 50% -10%, #1e1b4b 0%, #0a0a14 60%);}
-#app{max-width:1020px;margin:0 auto;padding:10px 14px 24px;}
-.topbar{display:flex;align-items:center;justify-content:space-between;padding:8px 2px 12px;}
-.logo{font-family:'Orbitron',sans-serif;font-weight:900;letter-spacing:.12em;font-size:20px;}
+
+/* Full-screen app: 100vw x 100vh */
+#app{position:relative;width:100vw;height:100vh;height:100dvh;max-width:none;margin:0;padding:0;}
+.topbar{position:absolute;top:0;left:0;right:0;z-index:7;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;pointer-events:none;}
+.logo{font-family:'Orbitron',sans-serif;font-weight:900;letter-spacing:.12em;font-size:20px;text-shadow:0 2px 10px rgba(0,0,0,.8);}
 .logo span{color:var(--cyan);}
-.top-actions{display:flex;gap:8px;}
-.icon-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:#15152a;color:#fff;font-size:18px;cursor:pointer;}
+.top-actions{display:flex;gap:8px;pointer-events:auto;}
+.icon-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:rgba(21,21,42,.85);color:#fff;font-size:18px;cursor:pointer;backdrop-filter:blur(4px);}
 .icon-btn:hover{border-color:var(--cyan);}
 .icon-btn.off{opacity:.45;filter:grayscale(1);}
-.stage-wrap{width:100%;}
-.stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(34,211,238,.08);}
+.stage-wrap{position:absolute;inset:0;}
+.stage{position:absolute;inset:0;width:100%;height:100%;background:#000;overflow:hidden;}
 canvas#game{width:100%;height:100%;display:block;}
 .hidden{display:none !important;}
 
 /* Blood vignette — red pulse when the player is hurt */
-#bloodVignette{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .25s;
+#bloodVignette{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .25s;z-index:2;
   box-shadow:inset 0 0 90px 30px rgba(140,8,8,.65), inset 0 0 220px 60px rgba(90,4,4,.5);
   background:radial-gradient(ellipse at center, transparent 55%, rgba(120,6,6,.35) 100%);}
 .webgl-error{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(10,10,20,.92);color:#fca5a5;font-size:17px;z-index:9;}
 
 /* HUD */
-.hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;gap:10px;z-index:3;}
+.hud{position:absolute;top:56px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;gap:10px;z-index:3;}
 .fighter-hud{flex:1;max-width:340px;}
 .fighter-hud.right{text-align:right;}
 .fighter-hud .name{font-family:'Orbitron',sans-serif;font-size:13px;font-weight:700;letter-spacing:.15em;margin-bottom:5px;text-shadow:0 2px 8px #000;}
@@ -78,18 +80,19 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 .go-stats span{font-size:12px;color:var(--muted);letter-spacing:.1em;}
 .paused{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);font-family:'Orbitron',sans-serif;font-weight:900;font-size:22px;letter-spacing:.1em;z-index:4;}
 
-/* Touch controls */
-.touch-controls{display:none;justify-content:space-between;margin-top:12px;gap:10px;}
-.touch-controls .tc-group{display:flex;gap:8px;}
-.tc-btn{width:58px;height:58px;border-radius:50%;border:1px solid var(--line);background:#1a1a30;color:#fff;font-size:22px;touch-action:none;user-select:none;}
+/* Touch controls — floating over the game */
+.touch-controls{display:none;position:absolute;left:0;right:0;bottom:14px;z-index:6;justify-content:space-between;padding:0 14px;pointer-events:none;}
+.touch-controls .tc-group{display:flex;gap:10px;pointer-events:auto;}
+.tc-btn{width:60px;height:60px;border-radius:50%;border:1px solid var(--line);background:rgba(26,26,48,.8);color:#fff;font-size:22px;touch-action:none;user-select:none;backdrop-filter:blur(4px);}
 .tc-btn:active{background:var(--cyan);color:#04202a;}
 .tc-btn.attack{border-color:rgba(34,211,238,.6);}
 .tc-btn.block{border-color:rgba(251,191,36,.6);}
-@media (pointer:coarse){ .touch-controls{display:flex;} }
+@media (pointer:coarse){ .touch-controls{display:flex;} .footer-hint{display:none;} }
 @media (max-width:640px){
   .controls-grid{grid-template-columns:1fr;}
   .fighter-hud .name{font-size:11px;}
   #timer{font-size:20px;}
   .timer-box{min-width:66px;padding:3px 8px;}
+  .hud{top:52px;}
 }
-.footer-hint{text-align:center;color:#6b7280;font-size:13px;margin:12px 0 0;}
+.footer-hint{position:absolute;bottom:8px;left:0;right:0;text-align:center;color:rgba(156,163,175,.8);font-size:12px;margin:0;pointer-events:none;z-index:5;text-shadow:0 1px 4px #000;}
