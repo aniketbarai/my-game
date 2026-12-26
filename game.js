@@ -300,9 +300,15 @@ function setArena(key) {
     L.hemi.color.setHex(a.hemiSky); L.hemi.intensity = a.hemiI;
     L.amb.intensity = a.amb;
     if (L.lantern) L.lantern.intensity = a.lantern;
-    if (L.sunDisc) L.sunDisc.material.color.setHex(a.sunDisc);
+    if (L.sunDisc) L.sunDisc.material.color.setHex(a.sunDisc).convertSRGBToLinear();
   }
-  if (scene.userData.sky) scene.userData.sky.material.color.setHex(a.sky);
+  if (scene.userData.sky) {
+    const m = scene.userData.sky.material;
+    if (!m.userData.evening) { m.userData.evening = m.map; m.userData.day = daySkyTexture(); }
+    m.map = arena === 'day' ? m.userData.day : m.userData.evening;
+    m.color.setHex(a.sky).convertSRGBToLinear();
+  }
+  if (L && L.halo) L.halo.visible = arena !== 'day';
   if (renderer) renderer.toneMappingExposure = a.exposure;
   refreshEnvironment();
   return arena;
@@ -376,6 +382,39 @@ function makeSkyTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.encoding = THREE.sRGBEncoding;
   return tex;
+}
+/* Hex colours are authored in sRGB, but the renderer lights in linear space.
+   Without this conversion every surface comes out pale and washed. */
+function linearizeColors(root) {
+  const done = new Set();
+  root.traverse(o => {
+    [].concat(o.material || []).forEach(m => {
+      if (done.has(m)) return;
+      done.add(m);
+      if (m.color) m.color.convertSRGBToLinear();
+      if (m.emissive) m.emissive.convertSRGBToLinear();
+    });
+  });
+}
+/* soft round sprite, so motes and petals are not hard squares */
+function dotTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.5, 'rgba(255,255,255,0.8)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+function daySkyTexture() {
+  const c = document.createElement('canvas'); c.width = 8; c.height = 512;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#2f6fc4'); grad.addColorStop(0.55, '#6fa8e0'); grad.addColorStop(1, '#dcecf5');
+  g.fillStyle = grad; g.fillRect(0, 0, 8, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
 }
 function mat(color, rough, metal) { return new THREE.MeshStandardMaterial({ color, roughness: rough == null ? 0.85 : rough, metalness: metal || 0 }); }
 
@@ -534,8 +573,9 @@ function buildWorld() {
   // setting sun + halo
   const sun = new THREE.Mesh(new THREE.CircleGeometry(5.4, 40), new THREE.MeshBasicMaterial({ color: 0xffe9b0, fog: false }));
   sun.position.set(15, 13, -78); scene.add(sun);
-  const halo = new THREE.Mesh(new THREE.CircleGeometry(14, 40),
-    new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.2, fog: false }));
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(18, 40),
+    new THREE.MeshBasicMaterial({ color: 0xf59e0b, map: dotTexture(), transparent: true, opacity: 0.55,
+      depthWrite: false, fog: false }));
   halo.position.set(15, 13, -79); scene.add(halo);
 
   // long evening clouds
@@ -570,16 +610,7 @@ function buildWorld() {
   scene.userData.lights = { sun: sunLight, hemi, amb, fill, bounce, rim, sunDisc: sun, halo };
   scene.userData.sky = sky;
 
-  /* ================= stone path, bamboo, hanging lanterns ================= */
-  (function stonePath() {
-    const slabMat = new THREE.MeshStandardMaterial({ map: stoneTexture(), color: 0x8d9298, roughness: 0.94 });
-    for (let i = -7; i <= 7; i++) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(rand(0.85, 1.25), 0.06, rand(0.6, 0.95)), slabMat);
-      slab.position.set(rand(-0.3, 0.3), 0.035, i * 0.95);
-      slab.rotation.y = rand(-0.06, 0.06);
-      slab.receiveShadow = true; scene.add(slab);
-    }
-  })();
+  /* ================= bamboo, hanging lanterns ================= */
   (function bambooGrove() {
     const caneM = new THREE.MeshStandardMaterial({ color: 0x6f8f3a, roughness: 0.72 });
     const leafM = new THREE.MeshStandardMaterial({ color: 0x3f5f28, roughness: 0.85, side: THREE.DoubleSide });
@@ -600,15 +631,6 @@ function buildWorld() {
         }
       }
       group.position.set(bx, 0, bz); scene.add(group);
-    }
-    // low grass tufts around the arena edge
-    const grassM = new THREE.MeshStandardMaterial({ color: 0x4a6b30, roughness: 0.95, side: THREE.DoubleSide });
-    for (let i = 0; i < 90; i++) {
-      const tuft = new THREE.Mesh(new THREE.PlaneGeometry(rand(0.14, 0.3), rand(0.2, 0.45)), grassM);
-      const a = rand(0, Math.PI * 2), r = rand(6.5, 15);
-      tuft.position.set(Math.cos(a) * r, 0.15, Math.sin(a) * r * 0.7 - 1);
-      tuft.rotation.y = rand(0, 3.14);
-      scene.add(tuft);
     }
   })();
   (function hangingLanterns() {
@@ -642,6 +664,7 @@ function buildWorld() {
   const sc = document.createElement('canvas'); sc.width = 1024; sc.height = 256;
   splatCtx = sc.getContext('2d');
   splatTex = new THREE.CanvasTexture(sc);
+  splatTex.encoding = THREE.sRGBEncoding;
   const splat = new THREE.Mesh(new THREE.PlaneGeometry(28, 8),
     new THREE.MeshBasicMaterial({ map: splatTex, transparent: true, depthWrite: false }));
   splat.rotation.x = -Math.PI / 2; splat.position.y = 0.012; scene.add(splat);
@@ -744,8 +767,8 @@ function buildWorld() {
       br.rotation.z = Math.cos(a) * 0.75; br.rotation.x = -Math.sin(a) * 0.75;
       br.castShadow = true; g.add(br);
     }
-    for (let i = 0; i < 12; i++) {
-      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(0.5, 0.95), 0), mat(blossomTones[i % blossomTones.length], 0.95));
+    for (let i = 0; i < 22; i++) {
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(0.38, 0.72), 1), mat(blossomTones[i % blossomTones.length], 0.95));
       b.position.set(rand(-1.7, 1.7), rand(3.0, 4.3), rand(-1.7, 1.7));
       b.castShadow = true; g.add(b);
     }
@@ -918,7 +941,7 @@ function initEmbers() {
   }
   emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
   emberGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const m = new THREE.PointsMaterial({ size: 0.075, vertexColors: true, transparent: true,
+  const m = new THREE.PointsMaterial({ size: 0.06, map: dotTexture(), vertexColors: true, transparent: true,
     opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
   const pts = new THREE.Points(emberGeo, m);
   pts.frustumCulled = false; scene.add(pts);
@@ -942,7 +965,7 @@ function initPetals() {
   petalPos = new Float32Array(40 * 3);
   for (let i = 0; i < 40; i++) { petals.push({ x: rand(-14, 14), y: rand(0, 8), z: rand(-6, 3), ph: rand(0, 6.28), s: rand(0.4, 1) }); }
   petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3).setUsage(THREE.DynamicDrawUsage));
-  const pts = new THREE.Points(petalGeo, new THREE.PointsMaterial({ color: 0xfb7185, size: 0.09, transparent: true, opacity: 0.8 }));
+  const pts = new THREE.Points(petalGeo, new THREE.PointsMaterial({ color: 0xfb7185, map: dotTexture(), size: 0.12, depthWrite: false, transparent: true, opacity: 0.8 }));
   pts.frustumCulled = false; scene.add(pts);
 }
 function updatePetals(t, dt) {
@@ -2051,6 +2074,7 @@ if (webglOK) {
   Game.enemy = new Fighter(2.2, -1, { skin: 0xd9a273, kimono: 0x5a1219, hakama: 0x2b1216,
   obi: 0x8f7a4a, hair: 0x100c0a, ring: 0xf43f5e }, 'RONIN');
   Game.ai = new AI(Game.enemy, 'normal');
+  linearizeColors(scene);
   resizeRenderer();
 }
 
@@ -2314,6 +2338,7 @@ function showStats() {
   if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
 }
 try { showStats(); } catch (e) { console.warn('stats unavailable', e); }
+try { loadSettings(); applySettings(); } catch (e) { console.warn('settings load', e); }
 try { syncSettingsUI(); } catch (e) { console.warn('settings ui', e); }
 
 /* ================= Pose / animation =================
