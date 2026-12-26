@@ -31,6 +31,9 @@ function fakeEl(id) {
       },
       addEventListener(t, fn) { (this._h[t] = this._h[t] || []).push(fn); },
       click() { (this._h.click || []).forEach(fn => fn({})); },
+      appendChild(c) { c.parentNode = this; (this._kids = this._kids || []).push(c); return c; },
+      removeChild(c) { const k = this._kids || []; const i = k.indexOf(c); if (i >= 0) k.splice(i, 1); c.parentNode = null; return c; },
+      offsetWidth: 0,
       clientWidth: 1280, clientHeight: 720,
     };
     if (['paused', 'hud', 'help', 'gameover', 'webglError', 'announce', 'combo', 'exitConfirm', 'btnExit'].includes(id)) el.classList._s.add('hidden');
@@ -71,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -387,6 +390,120 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   const eyeOff = Math.abs(p.rig.eyes[0].position.x - p.rig.eyes[0].userData.home.x);
   check('eyes track the opponent', eyeOff > 0.0008, 'iris offset=' + eyeOff.toFixed(4));
   T.Game.ai.dummy = false;
+}
+
+/* ---------------- 3h. rounds, HUD and menus ---------------- */
+{
+  const A = T.Game, p = A.player, e = A.enemy;
+  A.mode = 'fight'; A.fighting = true; A.ai.dummy = true;
+  A.round = 1; A.pWins = 0; A.eWins = 0;
+
+  // --- a fighter killed mid-swing must come back in a clean guard, not a corpse pose ---
+  const joints = ['shR', 'shL', 'elR', 'elL', 'torso', 'head', 'hips', 'legR', 'kneeR'];
+  const snap = f => joints.map(n => [f.rig[n].rotation.x, f.rig[n].rotation.y, f.rig[n].rotation.z]);
+  p.reset(-2.2, 1); e.reset(2.2, -1);
+  for (let i = 0; i < 20; i++) frame(1);
+  const cleanPose = snap(e);
+
+  e.hp = 0; e.dead = true; e.state = 'ko'; e.stateT = 0;
+  for (let i = 0; i < 70; i++) frame(1);
+  const deadPose = snap(e);
+  const deadMoved = deadPose.some((v, i) => Math.abs(v[2] - cleanPose[i][2]) > 0.05);
+  check('the death pose really does change the body', deadMoved, 'ko rotated the skeleton');
+  check('a dead fighter falls over', e.rig.fall.rotation.z > 0.5, 'fallZ=' + e.rig.fall.rotation.z.toFixed(2));
+
+  e.reset(2.2, -1);
+  for (let i = 0; i < 4; i++) frame(1);
+  const backPose = snap(e);
+  const worst = backPose.reduce((m, v, i) =>
+    Math.max(m, Math.abs(v[0] - cleanPose[i][0]), Math.abs(v[1] - cleanPose[i][1]), Math.abs(v[2] - cleanPose[i][2])), 0);
+  check('the next round starts from a clean guard (no leftover pose)',
+    worst < 0.05 && Math.abs(e.rig.fall.rotation.z) < 0.02 && !e.dead,
+    'max joint delta=' + worst.toFixed(3) + ' fallZ=' + e.rig.fall.rotation.z.toFixed(3));
+
+  // the blade itself must sit where a freshly reset blade sits
+  e.rig.group.updateMatrixWorld(true);
+  const bladeNow = new THREE.Vector3(); e.rig.swordTip.getWorldPosition(bladeNow);
+  p.reset(-2.2, 1); e.reset(2.2, -1); frame(1);
+  e.rig.group.updateMatrixWorld(true);
+  const bladeFresh = new THREE.Vector3(); e.rig.swordTip.getWorldPosition(bladeFresh);
+  check('the katana returns to the same guard position each round',
+    bladeNow.distanceTo(bladeFresh) < 0.25, 'tip delta=' + bladeNow.distanceTo(bladeFresh).toFixed(3) + 'm');
+  // nothing may accumulate in the scene when rounds restart
+  const sceneBefore = T.scene.children.length;
+  e.hp = 0; e.dead = true; e.state = 'ko'; e.stateT = 0;
+  for (let i = 0; i < 40; i++) frame(1);
+  e.reset(2.2, -1);
+  for (let i = 0; i < 10; i++) frame(1);
+  check('rounds do not leak objects into the scene', T.scene.children.length === sceneBefore,
+    sceneBefore + ' -> ' + T.scene.children.length);
+
+  // --- health is shown as a number from 100 down to 0 ---
+  p.reset(-2.2, 1); p.hp = 100; T.Game.mode = 'fight'; frame(1);
+  const full = document.getElementById('pHpNum');
+  check('health is printed as a number', !!full && full.textContent === '100', full ? 'hp="' + full.textContent + '"' : 'no hp number element');
+  p.hp = 37.4; frame(1);
+  check('health counts down as damage lands', document.getElementById('pHpNum').textContent === '38',
+    'hp="' + document.getElementById('pHpNum').textContent + '"');
+  p.hp = 0; frame(1);
+  check('zero health reads 0, never a negative', document.getElementById('pHpNum').textContent === '0',
+    'hp="' + document.getElementById('pHpNum').textContent + '"');
+
+  // --- menu groups must not clear each other (the .diff-btn selector bug) ---
+  A.diff = 'normal';
+  T.pickDifficulty('hard');
+  const diffAfterPick = A.diff;
+  T.pickMode(true);
+  check('picking a mode does not wipe the difficulty', A.diff === diffAfterPick && A.diff === 'hard',
+    'diff=' + A.diff + ' training=' + A.training);
+  check('an unknown difficulty key is ignored instead of blanking the AI preset',
+    T.pickDifficulty('nope') === 'hard', 'diff=' + A.diff);
+  T.pickMode(false);
+  check('mode switches back to duel', A.training === false && T.Game.ai.dummy === false);
+
+  // --- focus indicator and combo ranks exist and are wired ---
+  check('combo ranks climb with the chain',
+    T.comboRank(2) === 'C' && T.comboRank(3) === 'B' && T.comboRank(4) === 'A' && T.comboRank(6) === 'S',
+    'C/B/A/S');
+  check('focus has a real duration, cooldown and slow factor',
+    T.FOCUS.dur > 0 && T.FOCUS.cd > T.FOCUS.dur && T.FOCUS.scale < 1 && T.FOCUS.scale > 0,
+    'dur=' + T.FOCUS.dur + 's cd=' + T.FOCUS.cd + 's scale=' + T.FOCUS.scale);
+
+  // --- FOCUS actually slows the world, spends stamina and goes on cooldown ---
+  const pl = A.player;
+  pl.reset(-2.2, 1); e.reset(2.2, -1);
+  A.mode = 'fight'; A.fighting = true; A.timeScale = 1;
+  pl.stamina = 100;
+  global.__key('keydown', 'q');
+  frame(1);
+  check('Q triggers focus and slows the world',
+    Math.abs(A.timeScale - T.FOCUS.scale) < 0.01 && pl.stamina <= 100 - T.FOCUS.cost + 1,
+    'timeScale=' + A.timeScale.toFixed(2) + ' stamina=' + pl.stamina.toFixed(0));
+  for (let i = 0; i < 200 && A.timeScale !== 1; i++) frame(1);     // let the first focus drain
+  const backToNormal = A.timeScale === 1;
+  pl.stamina = 5;
+  global.__key('keydown', 'q');
+  frame(2);
+  check('focus refuses when stamina is gone', backToNormal && A.timeScale === 1,
+    'timeScale=' + A.timeScale.toFixed(2) + ' stamina=' + pl.stamina.toFixed(0));
+
+  // clean slate for the tests that follow
+  T.Game.diff = 'normal';
+  T.startMatch();
+  for (let i = 0; i < 150; i++) frame(1);
+  T.Game.ai.dummy = true;
+
+  // --- damage numbers are spawned from real hits ---
+  const layer = document.getElementById('dmgLayer');
+  if (layer._kids) layer._kids.length = 0;
+  A.timeScale = 1; A.mode = 'fight'; A.fighting = true;
+  pl.reset(-1.05, 1); e.reset(0, -1); e.hp = e.maxHp; pl.stamina = 100;
+  pl.startAttack('light');
+  for (let i = 0; i < 60 && e.hp === e.maxHp; i++) { A.timeScale = 1; frame(1); }
+  const spawned = (layer._kids || []).length;
+  check('hits spawn a floating damage number', e.hp < e.maxHp && spawned > 0,
+    'numbers=' + spawned + ' enemyHp=' + e.hp.toFixed(0));
+
 }
 
 /* ---------------- 3g. external asset pipeline ---------------- */

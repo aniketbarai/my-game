@@ -159,6 +159,30 @@ turns glossy with standing puddles. Settings → Weather (Auto / Clear / Rain) p
 **Sky IBL** — a small equirect canvas painted from the arena palette is baked through PMREM into
 `scene.environment`, so armour, lacquer and wet stone reflect the arena instead of a grey void.
 
+## Round flow, HUD and controls (latest pass)
+
+- **Clean round transitions.** `Fighter.resetRigPose()` writes the neutral guard straight into the
+  skeleton (blend factor 1, not a lerp) and clears the trail, arc, wound decal and fall rotation, so a
+  fighter killed mid-swing comes back in a proper guard instead of holding the corpse pose. The scene
+  object count is asserted constant across rounds.
+- **Iaido round intro.** Both fighters draw the katana on the "ROUND N" beat and the winner salutes with
+  the victory pose when the round ends — the draw/victory animations that already existed are now wired.
+- **Health as numbers.** HUD shows HP 100 → 0 per fighter, colour-coded (white → amber at 50% → red at
+  25%) and punched on every hit.
+- **Focus (`Q`).** The world drops to 42% speed for 2.4 s; costs 28 stamina, 11 s cooldown, with its own
+  HUD meter. It cooperates with the finishing-blow slow motion instead of fighting it for `timeScale`.
+- **Floating damage numbers** at the contact point (gold for head cuts, blue for chip damage through a
+  guard) and **combo ranks** (C/B/A/S) on the combo banner.
+- **Easier controls.** Left click cuts, hold right click guards, middle click jumps; double-tap `A`/`D`
+  lunges that way, `Space` dodges, and the attack input buffer is 0.32 s.
+- **Menu fix.** Difficulty, arena and mode buttons all looked like `.diff-btn`; picking a mode or arena
+  cleared the difficulty selection and left `Game.diff` undefined. Each group is now scoped to its own
+  container, the selection logic is a testable `pickDifficulty()` / `pickMode()` pair, and `startMatch()`
+  can no longer build an AI from a missing preset.
+- **Look.** Soft contact shadows under both fighters (they no longer float), tiled + anisotropic ground
+  texture (a 1024px map stretched over 80 m read as mush), 90 sakura petals, and a blade that judders
+  when a blow lands on the guard.
+
 ## External asset pipeline (glTF / GLB)
 
 The game ships on its **procedural rig** and always runs; real assets are optional drop-ins.
