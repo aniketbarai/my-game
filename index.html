@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>BLADE DUEL — Sword Fight Arena</title>
+<meta name="description" content="A 2D sword fighting browser game. Duel an AI samurai, block, parry and strike. Free to play in your browser." />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+  <!-- Top bar -->
+  <header class="topbar">
+    <div class="logo">⚔️ BLADE <span>DUEL</span></div>
+    <div class="top-actions">
+      <button id="btnSound" class="icon-btn" title="Toggle sound">🔊</button>
+      <button id="btnHelp" class="icon-btn" title="How to play">?</button>
+    </div>
+  </header>
+
+  <!-- Game stage -->
+  <main class="stage-wrap">
+    <div id="stage" class="stage">
+      <canvas id="game" width="960" height="540"></canvas>
+
+      <!-- HUD -->
+      <div id="hud" class="hud hidden">
+        <div class="fighter-hud left">
+          <div class="name">YOU <span id="pWins" class="wins"></span></div>
+          <div class="bar hp"><div id="pHp" class="fill"></div><div class="ghost" id="pHpGhost"></div></div>
+          <div class="bar stamina"><div id="pSt" class="fill"></div></div>
+        </div>
+        <div class="timer-box">
+          <div id="timer">60</div>
+          <div class="round-label" id="roundLabel">ROUND 1</div>
+        </div>
+        <div class="fighter-hud right">
+          <div class="name"><span id="eWins" class="wins"></span> <span id="enemyName">RONIN</span></div>
+          <div class="bar hp"><div id="eHp" class="fill"></div><div class="ghost" id="eHpGhost"></div></div>
+          <div class="bar stamina"><div id="eSt" class="fill"></div></div>
+        </div>
+      </div>
+
+      <!-- Center announcement -->
+      <div id="announce" class="announce hidden"></div>
+      <div id="combo" class="combo hidden"></div>
+
+      <!-- Menu overlay -->
+      <div id="menu" class="overlay">
+        <div class="panel">
+          <div class="panel-badge">SWORD FIGHT ARENA</div>
+          <h1>BLADE <em>DUEL</em></h1>
+          <p class="tagline">Face the Ronin. Master your blade. Win the duel.</p>
+
+          <div class="difficulty" id="difficulty">
+            <button data-diff="easy" class="diff-btn">EASY</button>
+            <button data-diff="normal" class="diff-btn active">NORMAL</button>
+            <button data-diff="hard" class="diff-btn">HARD</button>
+          </div>
+
+          <button id="btnFight" class="btn-primary">⚔️ &nbsp;ENTER THE ARENA</button>
+
+          <div class="controls-grid">
+            <div><kbd>A</kbd><kbd>D</kbd> Move</div>
+            <div><kbd>W</kbd> Jump</div>
+            <div><kbd>J</kbd> Attack</div>
+            <div><kbd>K</kbd> Block</div>
+            <div><kbd>L</kbd> Dash Strike</div>
+            <div><kbd>←</kbd><kbd>→</kbd> Alt move</div>
+          </div>
+          <p class="hint">Tip: Block right before a hit to <b>PARRY</b> — the enemy staggers and you deal bonus damage!</p>
+          <p class="stats-line" id="statsLine"></p>
+        </div>
+      </div>
+
+      <!-- Help overlay -->
+      <div id="help" class="overlay hidden">
+        <div class="panel small">
+          <h2>How to Play</h2>
+          <ul class="help-list">
+            <li><b>Move:</b> A / D or Arrow keys &nbsp;•&nbsp; <b>Jump:</b> W / ↑</li>
+            <li><b>Attack:</b> J — slash with your katana</li>
+            <li><b>Block:</b> Hold K — reduces damage. Tap just before impact to <b>parry</b>!</li>
+            <li><b>Dash Strike:</b> L — lunging attack, costs stamina</li>
+            <li>Watch your <span class="stamina-dot"></span> stamina — attacks &amp; blocks drain it. Empty = exhausted!</li>
+            <li>First to win <b>2 rounds</b> takes the match. Timer KO goes to higher HP.</li>
+            <li>On mobile, use the on-screen buttons.</li>
+          </ul>
+          <button id="btnCloseHelp" class="btn-primary">GOT IT</button>
+        </div>
+      </div>
+
+      <!-- Game over overlay -->
+      <div id="gameover" class="overlay hidden">
+        <div class="panel">
+          <div id="goBadge" class="panel-badge">MATCH RESULT</div>
+          <h1 id="goTitle">VICTORY</h1>
+          <p class="tagline" id="goSub">The Ronin falls.</p>
+          <div class="go-stats" id="goStats"></div>
+          <button id="btnRematch" class="btn-primary">⚔️ &nbsp;REMATCH</button>
+          <button id="btnMenu" class="btn-ghost">Back to Menu</button>
+        </div>
+      </div>
+
+      <!-- Pause hint -->
+      <div id="paused" class="paused hidden">⏸ PAUSED — press P to resume</div>
+    </div>
+
+    <!-- Mobile controls -->
+    <div id="touchControls" class="touch-controls">
+      <div class="tc-group">
+        <button class="tc-btn" data-key="left">◀</button>
+        <button class="tc-btn" data-key="right">▶</button>
+        <button class="tc-btn" data-key="jump">▲</button>
+      </div>
+      <div class="tc-group">
+        <button class="tc-btn attack" data-key="attack">⚔️</button>
+        <button class="tc-btn block" data-key="block">🛡️</button>
+        <button class="tc-btn dash" data-key="dash">💨</button>
+      </div>
+    </div>
+
+    <p class="footer-hint">Keyboard: A/D move • W jump • J attack • K block • L dash • P pause &nbsp;|&nbsp; Works on mobile too</p>
+  </main>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
