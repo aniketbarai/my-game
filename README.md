@@ -137,6 +137,28 @@ vercel --prod # deploy to production
 > No build command or output directory needed — it's a static site (`vercel.json` included).
 > `three.min.js` is vendored locally, so the game works even without CDN access.
 
+## Latest fidelity pass (in progress)
+
+Milestones are being landed one at a time, each with smoke coverage in `tools/`.
+
+**Motion quality** — the walk cycle is driven by distance travelled, not wall clock time, so the
+stance foot holds its ground position (measured slip: ~5% of stride, down from ~100%). Turns cost a
+beat and lean into the new facing; there is an iaido draw and a victory pose; the eyes track the
+opponent. Measured with `node tools/footprobe.js`.
+
+**Sword physics** — the katana is the hitbox and it must really be travelling: `bladeContact()`
+finds where the edge meets the body along a vertical sampling of the torso, `cutPower()` refuses to
+cut below 2.4 m/s of tip speed and scales damage with speed, tip contact and body part (head cuts hit
+harder and stagger longer, leg cuts stagger differently). The blade whips past the end of the cut
+before settling. No hit is a button-triggered ray.
+
+**Living weather** — a wind/gust model bends bamboo and leaves, an automatic weather cycle brings
+rain with slanted streaks, splash particles, thunder, thickened fog, and a ground that darkens and
+turns glossy with standing puddles. Settings → Weather (Auto / Clear / Rain) pins or frees it.
+
+**Sky IBL** — a small equirect canvas painted from the arena palette is baked through PMREM into
+`scene.environment`, so armour, lacquer and wet stone reflect the arena instead of a grey void.
+
 ## Files
 
 ```
@@ -144,6 +166,9 @@ index.html     — UI, HUD, menus
 style.css      — styling + blood vignette
 game.js        — 3D engine (world, human rig, animation, AI, combat, blood, sound)
 tools/smoke.js — Node smoke test (runs the real game code headlessly)
+tools/sim.js   — AI vs AI damage/punish balance runs
+tools/probe.js — blade reach per attack
+tools/footprobe.js — planted-foot slip measurement
 three.min.js   — Three.js r128 (vendored, MIT license)
 vercel.json    — Vercel config (headers + caching)
 ```
