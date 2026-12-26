@@ -438,7 +438,7 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   check('the card is out of the page flow, so it can never cause a scroll',
     /\.howto\{[^}]*position:absolute/.test(css) && /\.howto\{[^}]*display:none/.test(css));
   check('the card only appears where it can sit beside the menu',
-    /@media \(min-width:1000px\) and \(min-height:580px\)\{[^}]*\.overlay\.home\{padding-right:320px/.test(css));
+    /@media \(min-width:1000px\) and \(min-height:580px\)\{[^}]*\.home-shell\{max-width:min\(640px, calc\(100% - 300px\)\)/.test(css));
   check('the corner card can be collapsed to a pill',
     /\.howto\[open\] \.howto-chev\{transform:rotate\(180deg\)/.test(css) && /\.howto:not\(\[open\]\)\{width:auto/.test(css));
   check('touch devices get button hints instead of key caps',
@@ -1881,11 +1881,23 @@ T.Game.ai.update = aiStep;
     foot.indexOf('statsLine') < foot.indexOf('home-credit') &&
     home.indexOf('id="statsLine"') > home.indexOf('class="home-foot"'));
 
-  check('the layout is a single centred column with a divided action block',
+  check('the layout is a single left column with a divided action block',
     /\.home-shell\{[^}]*grid-template-columns:minmax\(0,1fr\)/.test(css) &&
-    /\.home-brand\{[^}]*text-align:center/.test(css) &&
+    /\.home-shell\{[^}]*justify-items:start/.test(css) &&
+    /\.overlay\.home\{[^}]*justify-content:flex-start/.test(css) &&
+    /\.home-brand\{[^}]*text-align:left/.test(css) &&
     /\.home-actions\{[^}]*border-top:1px solid/.test(css) &&
     /\.home-row \+ \.home-row\{[^}]*border-top/.test(css));
+
+  check('the crest and the title share one row',
+    /<div class="home-brand-row">[\s\S]*class="home-logo"[\s\S]*class="home-title"/.test(home) &&
+    /\.home-brand-row\{[^}]*display:flex/.test(css) &&
+    /\.home-logo\{[^}]*flex:0 0 auto/.test(css));
+
+  check('the choice card is a glass panel over the arena',
+    /\.home-panel\{[^}]*backdrop-filter:blur\(20px\) saturate/.test(css) &&
+    /\.home-panel\{[^}]*background:linear-gradient\(160deg, rgba\(255,255,255,\.10\)/.test(css) &&
+    /\.home-panel\{[^}]*border:1px solid rgba\(255,255,255,\.16\)/.test(css));
 
   check('the old side-by-side split and its hint line are gone',
     !/class="home-hint"/.test(home) && !/\.home-hint\{/.test(css) &&
