@@ -13,6 +13,12 @@ python3 -m http.server 8000
 
 Or just open `index.html` in a browser (WebGL required — Chrome/Edge/Firefox/Safari).
 
+## Desktop only
+
+A katana duel needs a keyboard and a mouse, so phones and tablets are **not** supported: they get a card with the
+crest, the title and the developer credit instead of the arena, and the render loop does no work while it is up.
+Append `?gate=1` to the URL on a desktop to preview that card.
+
 ## Flow
 
 1. **Home page** — sunset dojo behind the title card, pick Easy / Normal / Hard.
