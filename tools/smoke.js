@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, Crowd, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, Crowd, AdaptivePerf, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -1458,6 +1458,35 @@ check('both visible at maximum arena separation',
   })());
   check('stereo palm clap audio, kinetic guard-drain, and corner recoil are wired',
     /clap\(x, vol\)/.test(src) && /momBonus/.test(src) && /spdFactor/.test(src) && /this\.vx = -this\.vx \* 0\.28/.test(src));
+}
+
+/* ---------------- 20. audit upgrade pass ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  check('CLIP_MAP includes crouch, kick, and pommel for GLB characters',
+    !!(T.CLIP_MAP.crouch && T.CLIP_MAP.kick && T.CLIP_MAP.pommel));
+  check('ExternalRig attaches hilt/tip nodes onto handR bone',
+    /attachWeapon\(spec\)/.test(src) && /this\.hilt = hilt/.test(src) && /this\.tip = tip/.test(src));
+  check('segSegDist reuses scratch vectors without per-call allocations', (() => {
+    const fn = src.slice(src.indexOf('function segSegDist'), src.indexOf('function spring'));
+    return !/new THREE\.Vector3/.test(fn) && /_sv\.a\.subVectors/.test(fn);
+  })());
+  check('updateParticles skips redundant GPU buffer uploads when idle',
+    /bloodDirty/.test(src) && /sparkDirty/.test(src));
+  check('AdaptivePerf steps quality down on sustained slow frames', (() => {
+    T.applyQuality('high');
+    T.AdaptivePerf.enabled = true; T.AdaptivePerf.acc = 0; T.AdaptivePerf.frames = 0; T.AdaptivePerf.cooldown = 0;
+    let dropped = null;
+    for (let i = 0; i < 65; i++) {
+      const r = T.AdaptivePerf.sample(0.036); // ~27.7 FPS
+      if (r) dropped = r;
+    }
+    const ok = dropped === 'medium';
+    T.applyQuality('medium');
+    return ok;
+  })());
+  check('AI chooseAttack can break guards with kick and stun up close with pommel',
+    /return 'kick'/.test(src) && /return 'pommel'/.test(src));
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
