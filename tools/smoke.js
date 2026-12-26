@@ -1348,4 +1348,31 @@ check('both visible at maximum arena separation',
   })());
 }
 
+/* ---------------- 17. realism pass 4 ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const sun = T.scene.userData.lights && T.scene.userData.lights.sun;
+  check('sun shadow frustum is tightened and tracks the duel midpoint',
+    !!(sun && sun.shadow.camera.right <= 9 && sun.target && /L\.sun\.target\.position\.set\(midX/.test(src)));
+  check('volumetric sunbeams show in sunset/day and hide at night', (() => {
+    T.setArena('sunset');
+    const visSunset = T.scene.userData.sunbeams && T.scene.userData.sunbeams.visible;
+    T.setArena('night');
+    const visNight = T.scene.userData.sunbeams && T.scene.userData.sunbeams.visible;
+    T.setArena('sunset');
+    return visSunset === true && visNight === false;
+  })());
+  check('fighters expose wettable materials for rain sheen',
+    Array.isArray(T.Game.player.rig.wetMats) && T.Game.player.rig.wetMats.length >= 4);
+  check('heavy impact shake triggers a smooth camera FOV kick', (() => {
+    T.Game.fovKick = 0;
+    T.Game.shake(0.15);
+    const kicked = T.Game.fovKick > 1;
+    T.Game.fovKick = 0; T.Game.shakeMag = 0;
+    return kicked;
+  })());
+  check('wet-ground slip friction, cold breath, and lantern flicker are wired',
+    /slipK/.test(src) && /breathT/.test(src) && /const flick =/.test(src));
+}
+
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
