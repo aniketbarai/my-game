@@ -85,33 +85,27 @@ const p = Game.player, e = Game.enemy;
 Game.ai.dummy = true; Game.mode = 'fight'; Game.fighting = true;
 p.reset(-6, 1); e.reset(8, -1);            // walk a long way, nothing in the way
 
-const R = new THREE.Vector3(), Lf = new THREE.Vector3();
-function run(speed, label) {
-  p.x = -6; p.stamina = 100;
-  T.keys['d'] = true; T.keys['a'] = false;
-  // the player moves at 3.4 m/s; slower speeds are driven by tamping the key on/off
-  let prev = null, slipSum = 0, bodySum = 0, contacts = 0;
-  let prevR = null, prevL = null;
-  for (let i = 0; i < 180; i++) {
-    T.keys['d'] = (speed >= 3.4) ? true : (i % 2 === 0);
-    frame(1);
-    p.rig.footR.getWorldPosition(R); p.rig.footL.getWorldPosition(Lf);
-    const bodyDx = p.vx * (1 / 60);
-    if (i < 3) continue;
-    // a foot is "planted" when it is close to the ground
-    // a planted foot holds its world position: its world delta should be ~0
-    if (prevR && R.y < 0.075) { slipSum += Math.abs(R.x - prevR.x); contacts++; }
-    if (prevL && Lf.y < 0.075) { slipSum += Math.abs(Lf.x - prevL.x); contacts++; }
-    if (prevR) bodySum += Math.abs(bodyDx);
-    prevR = R.clone(); prevL = Lf.clone();
+const V = new THREE.Vector3();
+const sole = ankle => { ankle.getWorldPosition(V); return { x: V.x, h: V.y - 0.051 }; };
+/* slip is only counted while a sole stays on the ground for two frames in a row */
+function run(keys, startX, label) {
+  p.reset(startX, 1); p.stamina = 100;
+  keys.forEach(k => { T.keys[k] = true; });
+  frame(25);
+  let last = null, slip = 0, body = 0, n = 0, low = 9;
+  for (let i = 0; i < 90; i++) {
+    const x0 = p.x; frame(1); T.scene.updateMatrixWorld(true);
+    const cur = [sole(p.rig.ankleR), sole(p.rig.ankleL)];
+    cur.forEach((c, j) => {
+      low = Math.min(low, c.h);
+      if (last && c.h < 0.008 && last[j].h < 0.008) { slip += Math.abs(c.x - last[j].x); body += Math.abs(p.x - x0); n++; }
+    });
+    last = cur;
   }
-  const slipPerContact = contacts ? slipSum / contacts : 0;
-  const bodyPerFrame = bodySum / 180;
-  console.log(label.padEnd(12), 'speed=' + speed.toFixed(1) + 'm/s',
-    'contactFrames=' + contacts,
-    'footSlipPerFrame=' + slipPerContact.toFixed(4) + 'm',
-    'bodyPerFrame=' + bodyPerFrame.toFixed(4) + 'm',
-    'slip=' + (bodyPerFrame ? (slipPerContact / bodyPerFrame * 100).toFixed(0) : '0') + '% of stride');
+  keys.forEach(k => { T.keys[k] = false; });
+  console.log(label.padEnd(10), 'contactFrames=' + n, 'slip=' + (body ? (100 * slip / body).toFixed(1) : 'n/a') + '% of travel',
+    'lowestSole=' + low.toFixed(3) + 'm');
 }
-run(3.4, 'walk');
-T.keys['d'] = false;
+run(['d'], -6, 'forward');
+run(['a'], 2, 'backward');
+run(['d', 'shift'], -7, 'sprint');
