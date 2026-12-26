@@ -1696,6 +1696,7 @@ function buildFighter(colors) {
   // saya (scabbard) worn in the obi
   const saya = mk(new THREE.BoxGeometry(0.62, 0.032, 0.045), mat(0x131417, 0.55));
   saya.position.set(-0.26, 0.1, 0.02); saya.rotation.z = -0.28; hips.add(saya);
+  rig.saya = saya; rig.sayaHome = { x: -0.26, y: 0.1, rz: -0.28 };
   const koiguchi = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 12), gold);
   koiguchi.rotation.z = Math.PI / 2; koiguchi.position.set(0.05, 0.19, 0.02); hips.add(koiguchi);
 
@@ -1742,6 +1743,16 @@ function buildFighter(colors) {
   // materials that light up when this fighter takes a hit
   rig.flashMats = [skin, skinShadow, hair, kimono, hakama, obi, leather];
   rig.contact = makeContactShadow();
+  // body landmarks + how far the flesh reaches from each: used to rest a fallen
+  // fighter on the ground instead of letting the floor swallow half of him.
+  // The sword is deliberately absent - it is dropped on a KO and a blade lying
+  // on the ground must not hold the body up.
+  rig.fallContacts = [
+    [head, 0.12], [torso, 0.20], [hips, 0.20],
+    [armR.sh, 0.10], [armL.sh, 0.10], [armR.el, 0.07], [armL.el, 0.07],
+    [armR.hand, 0.06], [armL.hand, 0.06],
+    [legR.knee, 0.09], [legL.knee, 0.09], [legR.foot, 0.06], [legL.foot, 0.06]
+  ];
 
   return rig;
 }
@@ -3100,6 +3111,8 @@ function feedBladeTrail(f, dt) {
   }
 }
 
+const FALL_PT = new THREE.Vector3();     // scratch point for the KO ground clamp
+
 function poseFighter(f, t, dt) {
   if (f.ext) { f.ext.update(dt, f, t); feedBladeTrail(f, dt); return; }
   if (!f.rig) return;
@@ -3412,9 +3425,36 @@ function poseFighter(f, t, dt) {
   //
 
   r.fall.rotation.z = f.state === 'ko' ? fallZ : lerp(r.fall.rotation.z, fallZ, k);
-  // rest the back on the gravel instead of sinking half into it
+  // Rest the body ON the gravel instead of sinking into it.
+  // The rig is rotated rigidly about the feet, so past ~70 degrees the far side
+  // of the body (back, shoulder, the back of the skull) swings below y=0 and the
+  // opaque floor hides it — the loser looks sliced in half on the ground. A
+  // fixed lift can never match every pose, so lift by what the pose actually
+  // needs: the lowest body landmark (never the sword, which is dropped and would
+  // otherwise hold the whole corpse up in the air) is rested on y=0.
   const down = clamp(fallZ / (Math.PI / 2 - 0.08), 0, 1);
-  r.fall.position.y = 0.14 * down * down;
+  r.fall.position.y = 0;
+  if (down > 0.02) {
+    r.group.updateMatrixWorld(true);
+    let low = Infinity;
+    for (let i = 0; i < r.fallContacts.length; i++) {
+      const c = r.fallContacts[i];
+      c[0].getWorldPosition(FALL_PT);
+      const y = FALL_PT.y - c[1];
+      if (y < low) low = y;
+    }
+    if (low < 0 && isFinite(low)) r.fall.position.y = -low;
+  }
+  // The scabbard is worn through the obi and sticks out behind the hip, so
+  // lying down drives its far end through the gravel. Let it swing flat and ride
+  // on the hip; done every frame so it returns to the obi when the fighter gets
+  // up (up is 0 at rest, which restores the worn position exactly).
+  if (r.saya) {
+    const th = r.fall.rotation.z, home = r.sayaHome;
+    r.saya.rotation.z = lerp(home.rz, home.rz - down * 0.95, down);
+    const up = down * 0.19;
+    r.saya.position.set(home.x + up * Math.sin(th), home.y + up * Math.cos(th), 0.02);
+  }
   r.blob.position.x = -0.85 * down; r.blob.scale.x = 1 + down;
   r.ring.visible = !f.dead;
   if (f.dead) dropSword(f, down, dt);

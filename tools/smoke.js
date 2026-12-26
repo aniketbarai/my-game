@@ -1284,7 +1284,44 @@ check('both visible at maximum arena separation',
     'timeScale ' + tsAtKO.toFixed(2) + ' -> ' + tsNew.toFixed(2) + ', ' + slowFrames + ' slow frames');
 
   // --- 4. the dead stay dead ---
+  // (this used to inherit whatever the AI had done in test 3, so it asserted
+  // against a live enemy and failed whenever he was still standing)
+  fresh('normal');
+  p.reset(-2, 1); e.reset(1, -1);
+  e.hp = 0; e.dead = true; e.state = 'ko'; e.blocking = false; e.atk = null;
+  const deadAtk = e.startAttack('light1'), deadBlock = e.setBlock(true), deadDodge = e.startDodge();
   check('a dead fighter cannot attack, block or dodge',
-    e.startAttack('light1') === false && !e.setBlock(true) && e.startDodge() === false);
+    deadAtk === false && !deadBlock && deadDodge === false,
+    'attack=' + deadAtk + ' block=' + deadBlock + ' dodge=' + deadDodge);
+
+  // --- 5. a fallen fighter rests ON the gravel, not through it ---
+  // The rig rotates about the feet, so past ~70 degrees the far side of the body
+  // swings under the floor and the opaque ground hides it: the loser looked cut
+  // in half on the ground.
+  fresh('normal');
+  p.reset(-2, 1); e.reset(1, -1);
+  for (let i = 0; i < 10; i++) frame(1);
+  p.takeHit(500, e, Object.assign({}, A.heavy, { zone: 'torso', dirX: 1, contactY: 1.2 }));
+  let bodyLow = 99, hipsEnd = 0, headEnd = 0;
+  const bodyBox = new THREE.Box3();
+  for (let i = 0; i < 160; i++) {
+    frame(1);
+    T.scene.updateMatrixWorld(true);
+    p.rig.fall.traverse(o => {
+      if (!o.isMesh) return;
+      let n = o, skip = false;                     // the dropped sword is not the body
+      while (n) { if (n === p.rig.sword || n === p.rig.arc) skip = true; n = n.parent; }
+      if (skip) return;
+      bodyBox.setFromObject(o);
+      bodyLow = Math.min(bodyLow, bodyBox.min.y);
+    });
+    hipsEnd = p.rig.hips.getWorldPosition(new THREE.Vector3()).y;
+    headEnd = p.rig.head.getWorldPosition(new THREE.Vector3()).y;
+  }
+  // -0.12 leaves room for the flared hakama, which is cloth and spreads on the
+  // gravel; the body itself (torso, head, limbs, scabbard) must sit on top.
+  check('a fallen fighter rests on the ground instead of sinking into it',
+    bodyLow > -0.12 && hipsEnd < 0.45 && headEnd < 0.6,
+    'lowest ' + bodyLow.toFixed(3) + ' m, hips ' + hipsEnd.toFixed(2) + ' m, head ' + headEnd.toFixed(2) + ' m');
 }
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
