@@ -1631,7 +1631,7 @@ T.Game.ai.update = aiStep;
   // -0.12 leaves room for the flared hakama, which is cloth and spreads on the
   // gravel; the body itself (torso, head, limbs, scabbard) must sit on top.
   check('a fallen fighter rests on the ground instead of sinking into it',
-    bodyLow > -0.12 && hipsEnd < 0.6 && headEnd < 0.6,
+    bodyLow > -0.12 && hipsEnd < 0.45 && headEnd < 0.6,
     'lowest ' + bodyLow.toFixed(3) + ' m, hips ' + hipsEnd.toFixed(2) + ' m, head ' + headEnd.toFixed(2) + ' m');
 
   // --- 6. the swing flash must never blow out the fighter's own upper body ---
@@ -1776,5 +1776,42 @@ T.Game.ai.update = aiStep;
   p.x = 8.5; e.x = 8.3; T.separateFighters(p, e);
   check('fighters stay separated when pinned on a wall', Math.abs(p.x - e.x) >= 0.549 && Math.max(p.x, e.x) <= 8.5,
     p.x.toFixed(2) + ' / ' + e.x.toFixed(2));
+}
+
+/* ---------------- fallen bodies, stuck input and round reset ---------------- */
+{
+  const p = T.Game.player, e = T.Game.enemy, A = T.ATTACKS;
+  const aiStep = T.AI.prototype.update; T.AI.prototype.update = () => {};   // startMatch builds a new AI
+  const fight = () => {
+    T.startMatch(); frame(140);
+    Object.keys(T.keys).forEach(k => { T.keys[k] = false; });
+    T.Game.hitstopT = 0; p.reset(-1, 1); e.reset(0.3, -1); frame(5);
+  };
+  const kill = () => e.takeHit(500, p, Object.assign({}, A.heavy, { dirX: 1, contactY: 1.2 }));
+  const hipsY = () => { T.scene.updateMatrixWorld(true); return e.rig.hips.getWorldPosition(new THREE.Vector3()).y; };
+  let highest = 0;
+  for (let n = 0; n < 8; n++) { fight(); kill(); frame(200); highest = Math.max(highest, hipsY()); }
+  check('a dead body lies on the floor, not in the air', highest < 0.3, 'highest hips ' + highest.toFixed(2) + ' m over 8 falls');
+
+  fight(); T.Game.pWins = 1; kill(); frame(2);
+  T.Game.mode = 'over'; frame(200);                  // result screen opens mid-fall
+  check('the match-winning fall finishes behind the result screen', hipsY() < 0.3, 'hips ' + hipsY().toFixed(2) + ' m');
+
+  fight(); T.Game.mode = 'intro'; T.Game.fighting = false;
+  __key('keydown', 'j'); frame(3); __key('keyup', 'j');
+  T.Game.mode = 'fight'; T.Game.fighting = true; frame(2);
+  check('an attack pressed before FIGHT does not fire later', p.state !== 'attack', p.state);
+
+  T.keys['d'] = true; (handlers.blur || []).forEach(fn => fn({}));
+  check('losing window focus releases held keys', !T.keys['d']);
+
+  fight(); p.stamina = 100; __key('keydown', 'q'); frame(3); __key('keyup', 'q');
+  const slowed = T.Game.timeScale; T.startMatch();
+  check('focus slow motion does not carry into the next round', slowed < 1 && T.Game.timeScale === 1,
+    slowed + ' then ' + T.Game.timeScale);
+
+  fight(); e.state = 'knockdown';
+  check('a fighter on the floor cannot snap into a victory pose', !e.startVictory() && e.state === 'knockdown');
+  T.Game.ai.update = aiStep;
 }
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
