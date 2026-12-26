@@ -1232,4 +1232,34 @@ check('both visible at maximum arena separation',
   check('?gate=1 still previews the card on a desktop', forced === true);
 }
 
+/* ---------------- 13. realism pass ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  check('dohyo ring is a separate un-tiled decal',
+    /function dohyoRingTexture/.test(src) && /new THREE\.PlaneGeometry\(14, 7\)/.test(src));
+  check('night arena uses its own sky texture with stars',
+    /function nightSkyTexture/.test(src) && /arena === 'night' \? m\.userData\.night/.test(src));
+  check('both hanging lanterns emit warm point lights',
+    !!(T.scene.userData.lights && T.scene.userData.lights.lantern && T.scene.userData.lights.lanternR));
+  check('wound decal uses lit MeshStandardMaterial',
+    !!T.Game.player.rig.wound.material.isMeshStandardMaterial);
+  check('katana edge is non-emissive polished steel',
+    T.Game.player.rig.edgeMat.emissiveIntensity === 0 || T.Game.player.rig.edgeMat.emissive.getHex() === 0);
+  check('blade stains on hit and cleans on reset', (() => {
+    const p = T.Game.player;
+    p.reset(-2.2, 1);
+    const clean = p.bladeBlood;
+    p.stainBlade(0.3);
+    const stained = p.bladeBlood;
+    p.reset(-2.2, 1);
+    return clean === 0 && stained > 0 && p.bladeBlood === 0;
+  })());
+  check('low guard produces a distinct pose from high guard',
+    /if \(f\.guard === 'low'\)/.test(src));
+  check('steel clangs use inharmonic metallic synthesis',
+    /metalRing\(/.test(src) && !/clang\(\) \{ this\.tone\([^)]*'square'/.test(src));
+  check('both bamboo groves are registered for wind sway',
+    (T.scene.userData.wind || []).length >= 80, 'windObjs=' + (T.scene.userData.wind || []).length);
+}
+
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
