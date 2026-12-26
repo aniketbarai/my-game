@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>BLADE DUEL — Sword Fight Arena</title>
-<meta name="description" content="A 2D sword fighting browser game. Duel an AI samurai, block, parry and strike. Free to play in your browser." />
+<title>BLADE DUEL 3D — Sword Fight Arena</title>
+<meta name="description" content="A realistic 3D sword fighting browser game with blood effects. Duel an AI samurai, block, parry and strike. Free to play in your browser." />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
@@ -14,8 +14,9 @@
 <div id="app">
   <!-- Top bar -->
   <header class="topbar">
-    <div class="logo">⚔️ BLADE <span>DUEL</span></div>
+    <div class="logo">⚔️ BLADE <span>DUEL 3D</span></div>
     <div class="top-actions">
+      <button id="btnBlood" class="icon-btn" title="Toggle blood effects">🩸</button>
       <button id="btnSound" class="icon-btn" title="Toggle sound">🔊</button>
       <button id="btnHelp" class="icon-btn" title="How to play">?</button>
     </div>
@@ -24,7 +25,9 @@
   <!-- Game stage -->
   <main class="stage-wrap">
     <div id="stage" class="stage">
-      <canvas id="game" width="960" height="540"></canvas>
+      <canvas id="game"></canvas>
+      <div id="bloodVignette"></div>
+      <div id="webglError" class="webgl-error hidden">⚠️ Your browser couldn't start WebGL (3D). Please try Chrome, Edge, Firefox or Safari with hardware acceleration enabled.</div>
 
       <!-- HUD -->
       <div id="hud" class="hud hidden">
@@ -51,9 +54,9 @@
       <!-- Menu overlay -->
       <div id="menu" class="overlay">
         <div class="panel">
-          <div class="panel-badge">SWORD FIGHT ARENA</div>
+          <div class="panel-badge">3D SWORD FIGHT ARENA</div>
           <h1>BLADE <em>DUEL</em></h1>
-          <p class="tagline">Face the Ronin. Master your blade. Win the duel.</p>
+          <p class="tagline">Face the Ronin. Master your blade. Feel every strike.</p>
 
           <div class="difficulty" id="difficulty">
             <button data-diff="easy" class="diff-btn">EASY</button>
@@ -72,6 +75,7 @@
             <div><kbd>←</kbd><kbd>→</kbd> Alt move</div>
           </div>
           <p class="hint">Tip: Block right before a hit to <b>PARRY</b> — the enemy staggers and you deal bonus damage!</p>
+          <p class="hint">🩸 Strikes draw blood — the arena will stain. Toggle blood with the drop button.</p>
           <p class="stats-line" id="statsLine"></p>
         </div>
       </div>
@@ -87,6 +91,7 @@
             <li><b>Dash Strike:</b> L — lunging attack, costs stamina</li>
             <li>Watch your <span class="stamina-dot"></span> stamina — attacks &amp; blocks drain it. Empty = exhausted!</li>
             <li>First to win <b>2 rounds</b> takes the match. Timer KO goes to higher HP.</li>
+            <li>🩸 Blood effects can be toggled with the drop button (top right).</li>
             <li>On mobile, use the on-screen buttons.</li>
           </ul>
           <button id="btnCloseHelp" class="btn-primary">GOT IT</button>
@@ -127,6 +132,7 @@
   </main>
 </div>
 
+<script src="three.min.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
