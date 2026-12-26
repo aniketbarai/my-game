@@ -2314,11 +2314,12 @@ function buildFighter(colors) {
   // fighter on the ground instead of letting the floor swallow half of him.
   // The sword is deliberately absent - it is dropped on a KO and a blade lying
   // on the ground must not hold the body up.
-  rig.fallContacts = [
-    [head, 0.12], [torso, 0.20], [hips, 0.20],
-    [armR.sh, 0.10], [armL.sh, 0.10], [armR.el, 0.07], [armL.el, 0.07],
-    [armR.hand, 0.06], [armL.hand, 0.06],
-    [legR.knee, 0.09], [legL.knee, 0.09], [legR.foot, 0.06], [legL.foot, 0.06]
+  rig.fallCore = [[head, 0.12], [torso, 0.20], [hips, 0.20]];
+  rig.fallLimbs = [
+    { joint: armR.sh, points: [[armR.el, 0.07], [armR.hand, 0.06]] },
+    { joint: armL.sh, points: [[armL.el, 0.07], [armL.hand, 0.06]] },
+    { joint: legR.hip, points: [[legR.knee, 0.09], [legR.ankle, 0.09], [legR.foot, 0.06]] },
+    { joint: legL.hip, points: [[legL.knee, 0.09], [legL.ankle, 0.09], [legL.foot, 0.06]] }
   ];
 
   return rig;
@@ -3111,7 +3112,7 @@ class Fighter {
   }
   /* sheathe after a victory */
   startVictory() {
-    if (this.dead) return false;
+    if (this.dead || this.state === 'knockdown' || this.state === 'getup') return false;
     this.state = 'victory'; this.stateT = 0; this.blocking = false; this.vx = 0;
     return true;
   }
@@ -3916,6 +3917,11 @@ window.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+// a key released while another window has focus never sends keyup
+window.addEventListener('blur', () => {
+  for (const k in keys) keys[k] = false;
+  for (const k in touch) touch[k] = false;
+});
 
 /* mouse: left click cuts, right button holds guard - the same actions as the keys */
 if (renderer && renderer.domElement) {
@@ -3947,7 +3953,11 @@ function readPlayerInput() {
   // fired the moment the fighter could act again.
   if (dashQueued) { dashQueueT -= 1 / 60; if (dashQueueT <= 0) dashQueued = false; }
   if (dodgeQueued) { dodgeQueueT -= 1 / 60; if (dodgeQueueT <= 0) dodgeQueued = false; }
-  if (Game.mode !== 'fight' || p.dead) { p.vx = 0; p.setBlock(false); return; }
+  if (Game.mode !== 'fight' || p.dead) {
+    attackQueued = heavyQueued = jumpQueued = dashQueued = dodgeQueued = focusQueued = false;
+    pendingAttack = 'light'; dashDir = 0;
+    p.vx = 0; p.setBlock(false); return;
+  }
   const left = keys['a'] || keys['arrowleft'] || touch.left;
   const right = keys['d'] || keys['arrowright'] || touch.right;
   const block = keys['k'] || keys['g'] || touch.block;
@@ -4073,6 +4083,7 @@ function startRound() {
   Breakables.reset(); Projectiles.reset();
   // iaido draw on the "ROUND N" beat, so the blades are out exactly as FIGHT! lands
   Game.player.startDraw(); Game.enemy.startDraw();
+  focusT = 0; focusCd = 0; focusQueued = false; Game.timeScale = 1; cinematic = null;
   Game.timer = 60; Game.timerAcc = 0; Game.mode = 'intro'; Game.fighting = false;
   $('roundLabel').textContent = 'ROUND ' + Game.round;
   announce('ROUND ' + Game.round, '', 1000);
@@ -4521,6 +4532,15 @@ function feedBladeTrail(f, dt) {
 
 const FALL_PT = new THREE.Vector3();     // scratch point for the KO ground clamp
 
+/* world height of the lowest point among [object, flesh radius] landmarks */
+function lowestContact(points) {
+  let low = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    points[i][0].getWorldPosition(FALL_PT);
+    low = Math.min(low, FALL_PT.y - points[i][1]);
+  }
+  return low;
+}
 function poseFighter(f, t, dt) {
   if (f.ext) { f.ext.update(dt, f, t); feedBladeTrail(f, dt); return; }
   if (!f.rig) return;
@@ -4991,15 +5011,22 @@ function poseFighter(f, t, dt) {
   const down = clamp(fallZ / (Math.PI / 2 - 0.08), 0, 1);
   r.fall.position.y = 0;
   if (down > 0.02) {
+    const floor = Physics.sampleGround(f.x, 0).y;
     r.group.updateMatrixWorld(true);
-    let low = Infinity;
-    for (let i = 0; i < r.fallContacts.length; i++) {
-      const c = r.fallContacts[i];
-      c[0].getWorldPosition(FALL_PT);
-      const y = FALL_PT.y - c[1];
-      if (y < low) low = y;
-    }
+    // only the trunk carries the weight; limbs never prop it up
+    const low = lowestContact(r.fallCore) - floor;
     if (low < 0 && isFinite(low)) r.fall.position.y = -low;
+    // a limb that would go into the ground is turned at its joint until it lies on it
+    if (down > 0.15) {
+      for (let i = 0; i < r.fallLimbs.length; i++) {
+        const limb = r.fallLimbs[i];
+        for (let n = 0; n < 24; n++) {
+          limb.joint.updateMatrixWorld(true);
+          if (lowestContact(limb.points) >= floor - 0.04) break;
+          limb.joint.rotation.z += 0.07;
+        }
+      }
+    }
   }
   // The scabbard is worn through the obi and sticks out behind the hip, so
   // lying down drives its far end through the gravel. Let it swing flat and ride
@@ -5468,6 +5495,15 @@ function loop(now) {
         if (Game.timerAcc >= 1) { Game.timerAcc -= 1; Game.timer--; if (Game.timer <= 0) endRound(Game.player.hp >= Game.enemy.hp ? 'player' : 'enemy'); }
       }
     }
+  } else if (Game.mode === 'over') {
+    // the result card is up, but a falling body still has to reach the ground
+    Game.player.vx = 0; Game.enemy.vx = 0;
+    Physics.stepAccumulator(dt, fdt => {
+      Game.player.update(fdt, Game.enemy);
+      Game.enemy.update(fdt, Game.player);
+    });
+    Breakables.update(dt);
+    Projectiles.update(dt);
   } else {
     Game.player.stateT += dt; Game.enemy.stateT += dt;
     Breakables.update(dt);
