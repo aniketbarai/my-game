@@ -1232,4 +1232,59 @@ check('both visible at maximum arena separation',
   check('?gate=1 still previews the card on a desktop', forced === true);
 }
 
+
+/* ---------------- 13. fight-audit regressions ----------------
+   Found by driving the real loop (fuzz at every difficulty, then targeted
+   scenarios); each one is pinned here so it cannot come back unnoticed. */
+{
+  const p = T.Game.player, e = T.Game.enemy, A = T.ATTACKS;
+  const fresh = (d) => { T.Game.diff = d || 'normal'; T.startMatch(); T.Game.mode = 'fight'; T.Game.fighting = true; };
+
+  // --- 1. a guard chipped down to nothing is a KO, not a fighter at 0 HP ---
+  fresh('hard');
+  p.reset(-1, 1); e.reset(1, -1);
+  p.hp = 25; p.stamina = 100; p.blocking = true; p.state = 'block'; p.guard = 'high';
+  const chipAtk = { height: 'mid', guardBreak: true, poise: 3, zone: 'torso', dmg: [10, 10], stagger: 0.2, dirX: 1, contactY: 1.2 };
+  let lastResult = '';
+  for (let i = 0; i < 4; i++) {
+    p.blockStart = -99;                        // no parry window: pure chip damage
+    lastResult = p.takeHit(30, e, chipAtk).result;
+    p.blocking = true; p.stamina = 100;
+  }
+  check('a guard chipped to zero HP is a KO, not a 0-HP fighter', p.dead === true && p.hp === 0 && p.state === 'ko',
+    'result=' + lastResult + ' hp=' + p.hp.toFixed(1) + ' dead=' + p.dead);
+
+  // --- 2. the result card only counts the PLAYER's hits ---
+  fresh('normal');
+  p.reset(-2, 1); e.reset(2, -1);
+  T.Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
+  const hpBefore = p.hp;
+  for (let i = 0; i < 900; i++) {
+    frame(1);
+    if (T.Game.mode !== 'fight') { T.Game.pWins = 0; T.Game.eWins = 0; fresh(); p.reset(-2, 1); e.reset(2, -1); }
+  }
+  check('the AI\'s own hits never appear on the player\'s results card',
+    T.Game.stats.hits === 0 && T.Game.stats.parries === 0 && T.Game.stats.counters === 0 && T.Game.stats.maxCombo === 0,
+    'player lost ' + (hpBefore - p.hp).toFixed(0) + ' hp, stats hits=' + T.Game.stats.hits + ' combo=' + T.Game.stats.maxCombo);
+
+  // --- 3. the finishing-blow slow motion must not leak into the next match ---
+  fresh('normal');
+  p.reset(-1, 1); e.reset(0.6, -1); e.hp = 5;
+  e.takeHit(500, p, Object.assign({}, A.heavy, { zone: 'torso', dirX: 1, contactY: 1.2 }));
+  frame(1);
+  const tsAtKO = T.Game.timeScale;
+  T.exitToHome();
+  T.startMatch(); T.Game.mode = 'fight'; T.Game.fighting = true;
+  frame(1);
+  const tsNew = T.Game.timeScale;
+  let slowFrames = 0;
+  for (let i = 0; i < 240; i++) { frame(1); if (T.Game.timeScale < 1) slowFrames++; }
+  check('the KO slow motion does not follow you into the next match',
+    tsAtKO < 1 && tsNew === 1 && slowFrames === 0,
+    'timeScale ' + tsAtKO.toFixed(2) + ' -> ' + tsNew.toFixed(2) + ', ' + slowFrames + ' slow frames');
+
+  // --- 4. the dead stay dead ---
+  check('a dead fighter cannot attack, block or dodge',
+    e.startAttack('light1') === false && !e.setBlock(true) && e.startDodge() === false);
+}
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');

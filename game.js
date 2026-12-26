@@ -2082,7 +2082,7 @@ class Fighter {
         attacker.vx = attacker.facing * -2.0; attacker.atk = null; attacker.blocking = false;
         Game.shake(0.07); Game.hitstop(0.11);
         this.counterT = 1.1;
-        Game.stats.parries++;
+        if (this === Game.player) Game.stats.parries++;
         if (this === Game.enemy && Game.ai && Game.ai.stats) Game.ai.stats.parries++;   // a real parry, not an attempt
         showCombo('PERFECT PARRY — COUNTER!', '#fbbf24');
         return { result: 'parry', dmg: 0 };
@@ -2094,6 +2094,8 @@ class Fighter {
       const chip = dmg * (atk.guardBreak ? 0.3 : 0.15);
       this.hp = Math.max(0, this.hp - chip);
       if (chip >= 0.5) floatDamage(this.x, 1.35, chip, 'block');
+      // a guard worn down to nothing is a KO, not a fighter standing at 0 HP
+      if (this.hp <= 0) { this.fallKO(attacker); return { result: 'guardbreak', dmg: chip }; }
       return { result: 'blocked', dmg: chip };
     }
 
@@ -2137,16 +2139,25 @@ class Fighter {
       }
     }
     attacker.combo++; attacker.comboT = 1.5;
-    Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
+    if (attacker === Game.player) Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
     if (attacker.combo >= 2) showCombo(comboRank(attacker.combo) + ' RANK · ' + attacker.combo + ' HIT', attacker.combo >= 4 ? '#fbbf24' : '#22d3ee');
-    if (this.hp <= 0) {
-      this.sp.fall.v = 2.6; this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
-      Sound.ko(); Game.shake(0.22);
-      startCinematic('ko', this.x, this.facing);
-      spawnBlood(this.x, 1.0, 0, attacker.facing, 130, 6);
-      splat(this.x + attacker.facing * 0.8, 0, 1.1); splat(this.x - attacker.facing * 0.5, rand(-0.6, 0.6), 0.7);
-    }
+    if (this.hp <= 0) this.fallKO(attacker);
     return { result: 'hit', dmg };
+  }
+
+  /* the body gives out: shared by a clean cut and by a guard that is chipped
+     away to nothing, so both end with a KO instead of a 0-HP fighter stuck
+     standing there blocking */
+  fallKO(attacker) {
+    if (this.dead) return;
+    this.hp = 0; this.dead = true; this.state = 'ko'; this.stateT = 0;
+    this.blocking = false; this.atk = null; this.comboStep = 0;
+    this.sp.fall.v = 2.6; this.vy = 3.2; this.vx = (attacker ? attacker.facing : 1) * 2;
+    Sound.ko(); Game.shake(0.22);
+    startCinematic('ko', this.x, this.facing);
+    const dir = attacker ? attacker.facing : 1;
+    spawnBlood(this.x, 1.0, 0, dir, 130, 6);
+    splat(this.x + dir * 0.8, 0, 1.1); splat(this.x - dir * 0.5, rand(-0.6, 0.6), 0.7);
   }
 
   update(dt, opp) {
@@ -2212,9 +2223,9 @@ class Fighter {
             else if (contact.zone === 'head') hitInfo.poise = Math.max(hitInfo.poise || 1, 2);
             const r = opp.takeHit(dmg, this, hitInfo);
             if (r.result === 'hit') {
-              Game.stats.hits++;
+              if (this === Game.player) Game.stats.hits++;   // the card is the PLAYER's scoreline
               if (contact.zone === 'head' && !countering) showCombo('HEAD CUT', '#f43f5e');
-              if (countering) { Game.stats.counters++; showCombo('COUNTER ' + Math.round(dmg), '#f59e0b'); Sound.counter(); this.counterT = 0; }
+              if (countering) { if (this === Game.player) Game.stats.counters++; showCombo('COUNTER ' + Math.round(dmg), '#f59e0b'); Sound.counter(); this.counterT = 0; }
             }
             // "GUARD BREAKS" on the results card means breaks the PLAYER caused
             if (r.result === 'guardbreak' && this === Game.player) Game.stats.guardBreaks++;
@@ -2688,6 +2699,9 @@ function startMatch() {
   if (MobileGate.up) return;          // the card is a wall, not a suggestion
   Sound.ensure(); Sound.click();
   clearTimeout(roundFightT); clearTimeout(roundNextT);   // no stale round from the last match
+  // leave no trace of the last match's finishing-blow slow motion: it used to
+  // survive exitToHome() and run the first 3.5 s of the NEW match at 35% speed
+  cinematic = null; Game.timeScale = 1; Game.hitstopT = 0;
   if (!DIFFS[Game.diff]) Game.diff = 'normal';        // never build an AI from a missing preset
   Game.pWins = 0; Game.eWins = 0; Game.round = 1;
   Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
@@ -2761,6 +2775,7 @@ function togglePause() {
 function exitToHome() {
   Sound.click();
   clearTimeout(roundFightT); clearTimeout(roundNextT);
+  cinematic = null; Game.timeScale = 1; Game.hitstopT = 0;   // no slow-motion menu
   paused = false;
   Game.mode = 'menu'; Game.fighting = false;
   Game.pWins = 0; Game.eWins = 0; Game.round = 1; Game.timer = 60; Game.timerAcc = 0;
