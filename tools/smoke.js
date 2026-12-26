@@ -429,6 +429,41 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
     /\.btn-home\{[^}]*background:linear-gradient/.test(css));
 }
 
+/* ---------------- 3k. home: how-to-play corner card ---------------- */
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8').replace(/\s+/g, ' ');
+  const js = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  // the home slice only: the card must live in the menu, not be a stray element
+  const home = html.slice(html.indexOf('id="menu"'), html.indexOf('<!-- Settings overlay -->'));
+
+  check('the home screen carries a how-to-play card',
+    /<details class="howto"[^>]*id="howtoCard"/.test(home) && home.includes('How to play'));
+
+  // never teach a key the game does not bind
+  const bindings = {
+    J: "k === 'j'", U: "k === 'u'", K: "keys['k']", L: "k === 'l'", Q: "k === 'q'",
+    W: "keys['w']", S: "keys['s']"
+  };
+  const unverified = Object.keys(bindings).filter(k => !js.includes(bindings[k]) || !home.includes('<kbd>' + k + '</kbd>'));
+  check('every key the card teaches is really bound in the game', unverified.length === 0,
+    unverified.length ? 'unverified: ' + unverified.join(' ') : Object.keys(bindings).length + ' keys verified');
+
+  check('the card is anchored to the bottom-right corner',
+    /\.howto\{[^}]*position:absolute/.test(css) && /\.howto\{[^}]*right:/.test(css) && /\.howto\{[^}]*bottom:/.test(css));
+  check('the card is out of the page flow, so it can never cause a scroll',
+    /\.howto\{[^}]*position:absolute/.test(css) && /\.howto\{[^}]*display:none/.test(css));
+  check('the card only appears where it can sit beside the menu',
+    /@media \(min-width:1000px\) and \(min-height:580px\)\{[^}]*\.overlay\.home\{padding-right:320px/.test(css));
+  check('the corner card can be collapsed to a pill',
+    /\.howto\[open\] \.howto-chev\{transform:rotate\(180deg\)/.test(css) && /\.howto:not\(\[open\]\)\{width:auto/.test(css));
+  check('touch devices get button hints instead of key caps',
+    /@media \(pointer:coarse\)\{[^@]*\.howto-touch\{display:flex/.test(css) && /\.howto-keys\{display:none/.test(css));
+  check('the Full guide button opens the full help panel',
+    js.includes('btnHowtoFull') && /btnHowtoFull[^;]*help\.classList\.remove\('hidden'\)|btnHowtoFull[\s\S]{0,200}help\.classList\.remove\('hidden'\)/.test(js) &&
+    /<div id="help"/.test(html));
+}
+
 /* ---------------- 3i. branding: The Last War ---------------- */
 {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');

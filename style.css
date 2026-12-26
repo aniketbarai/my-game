@@ -175,6 +175,100 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 }
 .home-hint b{color:#e2e8f0; font-weight:700;}
 
+/* ---------- How to play: corner card (bottom right, out of the page flow) ---------- */
+.howto{
+  position:absolute;
+  right:clamp(14px,2vw,26px); bottom:clamp(14px,2.4vh,26px);
+  width:min(268px, calc(100% - 2 * clamp(14px,2vw,26px)));
+  border-radius:14px; overflow:hidden;
+  border:1px solid rgba(255,255,255,.1);
+  background:linear-gradient(180deg, rgba(22,17,32,.84), rgba(8,7,14,.9));
+  box-shadow:0 22px 54px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.07);
+  backdrop-filter:blur(9px);
+  color:#cbd5e1; font-size:11.5px;
+  display:none;                          /* only shown where there is room: see below */
+  animation:panelIn .3s cubic-bezier(.2,.9,.3,1.1) both;
+}
+.howto:not([open]){width:auto;}          /* collapsed = a small pill in the corner */
+
+.howto-head{
+  display:flex; align-items:center; gap:8px;
+  padding:9px 12px; cursor:pointer; user-select:none;
+  list-style:none; outline-offset:-3px;
+}
+.howto-head::-webkit-details-marker{display:none;}
+.howto-head:hover .howto-title{color:#fff;}
+.howto-head:focus-visible{outline:2px solid rgba(244,63,94,.7);}
+.howto-icon{
+  flex:0 0 auto; display:grid; place-items:center;
+  width:17px; height:17px; border-radius:50%;
+  font-family:'Orbitron',sans-serif; font-size:10px; font-weight:900; color:#fff;
+  background:linear-gradient(180deg,#e11d48,#9f1239);
+  box-shadow:0 0 12px rgba(225,29,72,.45);
+}
+.howto-title{
+  font-size:10.5px; font-weight:700; letter-spacing:.18em; text-transform:uppercase;
+  color:#f1f5f9; white-space:nowrap; transition:color .15s;
+}
+.howto-chev{
+  margin-left:auto; width:0; height:0;
+  border-left:4px solid transparent; border-right:4px solid transparent;
+  border-top:5px solid #94a3b8;
+  transition:transform .2s ease;
+}
+.howto[open] .howto-chev{transform:rotate(180deg);}
+
+.howto-body{padding:0 12px 10px;}
+.howto-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:5px;}
+.howto-list li{
+  display:grid; grid-template-columns:auto minmax(0,1fr);
+  align-items:center; gap:9px; line-height:1.35;
+}
+.howto-k{display:flex; align-items:center; gap:3px; min-width:0;}
+.howto-list li > span:last-child{color:#b6c2d1;}
+.howto-list b{color:#fecdd3; font-weight:700;}
+
+.howto kbd{
+  display:inline-flex; align-items:center; justify-content:center;
+  min-width:19px; height:19px; padding:0 5px;
+  font-family:'Rajdhani',system-ui,sans-serif; font-size:10.5px; font-weight:700; letter-spacing:.03em;
+  color:#f8fafc; border-radius:5px;
+  border:1px solid rgba(255,255,255,.17);
+  background:linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.045));
+  box-shadow:0 1px 0 rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.14);
+}
+.howto kbd.k-wide{padding:0 7px; letter-spacing:.1em; font-size:9.5px; text-transform:uppercase;}
+.howto-glyph{font-size:12px; line-height:1; opacity:.95;}
+
+.howto-touch{display:none;}
+.howto-foot{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  margin:9px 0 0; padding-top:8px;
+  border-top:1px solid rgba(255,255,255,.08);
+  font-size:9.5px; letter-spacing:.03em; color:#8b97a8; line-height:1.3;
+}
+.howto-foot b{color:#e2e8f0;}
+.howto-more{
+  flex:0 0 auto; padding:4px 8px; cursor:pointer;
+  font-family:'Rajdhani',system-ui,sans-serif; font-size:9.5px; font-weight:700;
+  letter-spacing:.12em; text-transform:uppercase; color:#fecdd3;
+  border-radius:7px; border:1px solid rgba(244,63,94,.34);
+  background:rgba(225,29,72,.12);
+  transition:background .15s, border-color .15s, color .15s;
+}
+.howto-more:hover{background:rgba(225,29,72,.24); border-color:rgba(244,63,94,.6); color:#fff;}
+
+/* touch devices get glyph hints instead of key caps */
+@media (pointer:coarse){
+  .howto-keys{display:none;}
+  .howto-touch{display:flex;}
+}
+
+/* the card only appears when it cannot crowd the menu: a reserved gutter opens on the right */
+@media (min-width:1000px) and (min-height:580px){
+  .overlay.home{padding-right:320px;}
+  .howto{display:block;}
+}
 /* one column: tablets and phones */
 @media (max-width:880px){
   .home-shell{grid-template-columns:minmax(0,1fr); gap:clamp(10px,2.4vh,22px); width:min(440px,100%);}
