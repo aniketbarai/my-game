@@ -28,7 +28,8 @@ Or just open `index.html` in a browser (WebGL required — Chrome/Edge/Firefox/S
 | Attack | `J` |
 | Block | hold `K` (tap just before impact to **parry**) |
 | Dash Strike | `L` |
-| Pause | `P` or the ⏸ button (top right) |
+| Pause | `P`, `Esc` or the ⏸ button (top right) |
+| Exit to home | the ✕ button (top right) or Pause → Exit — asks for confirmation first |
 
 Mobile: on-screen buttons appear automatically.
 

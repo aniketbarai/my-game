@@ -231,6 +231,47 @@ function stoneTexture() {
   return t;
 }
 
+function contactShadowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.85)');
+  grad.addColorStop(0.45, 'rgba(0,0,0,0.42)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+function bloodStainTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 128, 128);
+  // main blotch
+  const core = g.createRadialGradient(64, 62, 4, 64, 62, 46);
+  core.addColorStop(0, 'rgba(120,8,10,0.98)');
+  core.addColorStop(0.55, 'rgba(96,6,8,0.92)');
+  core.addColorStop(1, 'rgba(70,4,6,0)');
+  g.fillStyle = core;
+  g.beginPath(); g.ellipse(64, 62, 46, 40, 0, 0, Math.PI * 2); g.fill();
+  // irregular satellite splats
+  for (let i = 0; i < 26; i++) {
+    const a = rand(0, Math.PI * 2), r = rand(26, 58);
+    g.fillStyle = 'rgba(' + Math.floor(rand(80, 130)) + ',' + Math.floor(rand(3, 12)) + ',' + Math.floor(rand(4, 12)) + ',' + rand(0.5, 0.95).toFixed(2) + ')';
+    g.beginPath();
+    g.ellipse(64 + Math.cos(a) * r, 62 + Math.sin(a) * r * 0.9, rand(1.5, 7), rand(1.5, 6), rand(0, 3), 0, Math.PI * 2);
+    g.fill();
+  }
+  // gravity drips
+  for (let i = 0; i < 5; i++) {
+    const x = 64 + rand(-22, 22);
+    g.strokeStyle = 'rgba(90,6,8,0.85)'; g.lineWidth = rand(1.5, 4);
+    g.beginPath(); g.moveTo(x, 70); g.lineTo(x + rand(-2, 2), 70 + rand(18, 44)); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+
 function bannerTexture() {
   const c = document.createElement('canvas'); c.width = 128; c.height = 256;
   const g = c.getContext('2d');
@@ -305,6 +346,9 @@ function buildWorld() {
   scene.add(sunLight);
   const bounce = new THREE.DirectionalLight(0xff9a5c, 0.22); // warm ground bounce
   bounce.position.set(-7, 1, -5); scene.add(bounce);
+  // cool rim light from behind: carves the silhouettes out of the warm backdrop
+  const rim = new THREE.DirectionalLight(0x9ec8ff, 0.6);
+  rim.position.set(-6, 8, -16); scene.add(rim);
 
   /* ================= ground ================= */
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 60),
@@ -565,6 +609,39 @@ function updateParticles(dt) {
   pGeo.attributes.position.needsUpdate = true;
   pGeo.attributes.color.needsUpdate = true;
 }
+/* Floating embers + dust motes drifting through the arena light */
+let emberGeo, emberPos, embers = [];
+function initEmbers() {
+  emberGeo = new THREE.BufferGeometry();
+  emberPos = new Float32Array(160 * 3);
+  const colors = new Float32Array(160 * 3);
+  for (let i = 0; i < 160; i++) {
+    const x = rand(-14, 14), y = rand(0.1, 4.2), z = rand(-5, 4);
+    emberPos[i * 3] = x; emberPos[i * 3 + 1] = y; emberPos[i * 3 + 2] = z;
+    embers.push({ sp: rand(0.1, 0.4), ph: rand(0, 6.28), drift: rand(-0.25, 0.25) });
+    const warm = Math.random() < 0.55;
+    colors[i * 3] = warm ? 1.0 : 0.85;
+    colors[i * 3 + 1] = warm ? 0.72 : 0.88;
+    colors[i * 3 + 2] = warm ? 0.42 : 1.0;
+  }
+  emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+  emberGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const m = new THREE.PointsMaterial({ size: 0.075, vertexColors: true, transparent: true,
+    opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
+  const pts = new THREE.Points(emberGeo, m);
+  pts.frustumCulled = false; scene.add(pts);
+}
+function updateEmbers(dt, t) {
+  if (!emberGeo) return;
+  for (let i = 0; i < embers.length; i++) {
+    const e = embers[i];
+    emberPos[i * 3 + 1] += e.sp * dt;
+    emberPos[i * 3] += Math.sin(t * 0.0007 + e.ph) * e.drift * dt;
+    if (emberPos[i * 3 + 1] > 4.4) { emberPos[i * 3 + 1] = 0.1; emberPos[i * 3] = rand(-14, 14); }
+  }
+  emberGeo.attributes.position.needsUpdate = true;
+}
+
 /* Falling petals */
 let petalGeo, petalPos, petals = [];
 function initPetals() {
@@ -603,6 +680,13 @@ function buildFighter(colors) {
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.015; group.add(ring);
 
   const rig = { group, fall, ring, ikGrip: new THREE.Vector3() };
+
+  // soft contact shadow so the feet sit on the ground instead of floating
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.62),
+    new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: 0.55,
+      depthWrite: false, color: 0x000000 }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.008; group.add(blob);
+  rig.blob = blob;
 
   /* ---------------- materials ---------------- */
   const skin = new THREE.MeshStandardMaterial({ color: colors.skin, roughness: 0.62, metalness: 0.0 });
@@ -809,10 +893,14 @@ function buildFighter(colors) {
   fall.add(arc); rig.arc = arc;
 
   /* ---------------- wound decal ---------------- */
-  const wound = new THREE.Mesh(new THREE.CircleGeometry(0.09, 16),
-    new THREE.MeshBasicMaterial({ color: 0x6d0a0a, transparent: true, opacity: 0.9, depthWrite: false }));
-  wound.position.set(0.135, 0.3, 0); wound.rotation.y = Math.PI / 2; wound.scale.setScalar(0.001);
+  const wound = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26),
+    new THREE.MeshBasicMaterial({ map: bloodStainTexture(), transparent: true, opacity: 0.95,
+      depthWrite: false, side: THREE.DoubleSide }));
+  wound.position.set(0.137, 0.29, 0.01); wound.rotation.y = Math.PI / 2; wound.scale.setScalar(0.001);
   torso.add(wound); rig.wound = wound;
+
+  // materials that light up when this fighter takes a hit
+  rig.flashMats = [skin, skinShadow, hair, kimono, hakama, obi, leather];
 
   return rig;
 }
@@ -828,7 +916,7 @@ class Fighter {
     this.blockStart = -9; this.blocking = false;
     this.koRot = 0; this.dead = false;
     this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0;
-    this.dripT = 0; this.landT = 0;
+    this.dripT = 0; this.landT = 0; this.flashT = 0;
     this.rig = webglOK ? buildFighter(colors) : null;
     this.syncRig();
   }
@@ -841,7 +929,7 @@ class Fighter {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
     this.hp = this.maxHp; this.stamina = 100; this.state = 'idle'; this.stateT = 0;
     this.hasHit = false; this.blocking = false; this.koRot = 0; this.dead = false;
-    this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0; this.landT = 0;
+    this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0; this.landT = 0; this.flashT = 0;
     if (this.rig) { this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
     this.syncRig();
   }
@@ -889,6 +977,15 @@ class Fighter {
     this.state = 'hit'; this.stateT = 0;
     this.vx = attacker.facing * (isDash ? 4.2 : 2.6);
     if (!this.onGround) this.vy = 2;
+    this.flashT = 0.16;
+    // light the body up immediately: hitstop freezes posing for a few frames,
+    // and the impact should be visible during that freeze
+    if (this.rig && this.rig.flashMats) {
+      for (let i = 0; i < this.rig.flashMats.length; i++) this.rig.flashMats[i].emissive.setRGB(0.55, 0.06, 0.04);
+    }
+    if (impactFlash) {
+      impactFlash.classList.remove('on'); void impactFlash.offsetWidth; impactFlash.classList.add('on');
+    }
     Sound.bloodHit();
     spawnBlood(wp.x, wp.y, wp.z, attacker.facing, isDash ? 60 : 38, isDash ? 5 : 3.6);
     splat(this.x + attacker.facing * 0.4, rand(-0.3, 0.3), rand(0.25, 0.5));
@@ -907,6 +1004,7 @@ class Fighter {
   update(dt, opp) {
     this.stateT += dt;
     this.landT = Math.max(0, this.landT - dt);
+    this.flashT = Math.max(0, this.flashT - dt);
     this.attackCd = Math.max(0, this.attackCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
     this.comboT -= dt; if (this.comboT <= 0) this.combo = 0;
     const regen = this.blocking ? 6 : (this.state === 'attack' || this.state === 'dash' ? 4 : 20);
@@ -1024,7 +1122,7 @@ const Game = {
   hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
 };
 if (webglOK) {
-  buildWorld(); initParticles(); initPetals();
+  buildWorld(); initParticles(); initPetals(); initEmbers();
   Game.player = new Fighter(-2.2, 1, { skin: 0xe8b48c, kimono: 0x233149, hakama: 0x1a2233,
   obi: 0xb08d3f, hair: 0x14100e, ring: 0x22d3ee }, 'YOU');
   Game.enemy = new Fighter(2.2, -1, { skin: 0xd9a273, kimono: 0x5a1219, hakama: 0x2b1216,
@@ -1045,7 +1143,13 @@ window.addEventListener('keydown', e => {
   if (k === 'j' || k === 'f') attackQueued = true;
   if (k === 'l' || k === 'h') dashQueued = true;
   if (k === 'w' || k === 'arrowup') jumpQueued = true;
-  if (k === 'p' || k === 'escape') togglePause();
+  if (k === 'escape') {
+    if (!$('exitConfirm').classList.contains('hidden')) {
+      Sound.click(); $('exitConfirm').classList.add('hidden'); paused = false; $('btnPause').textContent = '⏸';
+    } else togglePause();
+    return;
+  }
+  if (k === 'p') togglePause();
   // Enter starts the duel from the home page (and rematches from the result screen)
   if (k === 'enter') {
     if (Game.mode === 'menu') startMatch();
@@ -1081,7 +1185,8 @@ function readPlayerInput() {
 
 /* ================= Flow ================= */
 const hud = $('hud'), menu = $('menu'), help = $('help'), over = $('gameover'),
-      announceEl = $('announce'), comboEl = $('combo'), vignette = $('bloodVignette');
+      announceEl = $('announce'), comboEl = $('combo'), vignette = $('bloodVignette'),
+      impactFlash = $('impactFlash');
 let announceTimer = null, comboTimer = null, paused = false;
 function announce(text, cls, ms) {
   announceEl.textContent = text; announceEl.className = 'announce' + (cls ? ' ' + cls : '');
@@ -1103,6 +1208,7 @@ function startMatch() {
   $('enemyName').textContent = DIFFS[Game.diff].name;
   clearSplat();
   menu.classList.add('hidden'); over.classList.add('hidden'); hud.classList.remove('hidden');
+  $('btnExit').classList.remove('hidden');
   updateWins(); startRound();
 }
 function startRound() {
@@ -1136,11 +1242,47 @@ function endMatch() {
     `<div><b>${Game.stats.parries}</b><span>PARRIES</span></div>` +
     `<div><b>${rec.w}W / ${rec.l}L</b><span>CAREER</span></div>`;
   over.classList.remove('hidden');
+  $('btnExit').classList.add('hidden');
+  paused = false;
+  $('paused').classList.add('hidden');
 }
 function togglePause() {
   if (Game.mode !== 'fight' && !paused) return;
   paused = !paused; $('paused').classList.toggle('hidden', !paused);
   const b = $('btnPause'); if (b) b.textContent = paused ? '▶' : '⏸';
+}
+
+/* Leave the match and go back to the home screen */
+function exitToHome() {
+  Sound.click();
+  paused = false;
+  Game.mode = 'menu'; Game.fighting = false;
+  Game.pWins = 0; Game.eWins = 0; Game.round = 1; Game.timer = 60; Game.timerAcc = 0;
+  Game.stats = { hits: 0, parries: 0 };
+  Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
+  Game.ai = new AI(Game.enemy, Game.diff);
+  clearSplat();
+  updateWins();
+  $('paused').classList.add('hidden');
+  $('exitConfirm').classList.add('hidden');
+  over.classList.add('hidden');
+  hud.classList.add('hidden');
+  $('announce').classList.add('hidden');
+  $('combo').classList.add('hidden');
+  menu.classList.remove('hidden');
+  $('btnExit').classList.add('hidden');
+  $('btnPause').textContent = '⏸';
+  if (vignette) vignette.style.opacity = '0';
+  $('roundLabel').textContent = 'ROUND 1';
+}
+
+/* Ask before throwing a match away */
+function askExit() {
+  if (Game.mode !== 'fight' && Game.mode !== 'intro' && Game.mode !== 'roundEnd') return;
+  Sound.click();
+  if (!paused) { paused = true; $('btnPause').textContent = '▶'; }
+  $('paused').classList.add('hidden');       // the confirm panel replaces the pause menu
+  $('exitConfirm').classList.remove('hidden');
 }
 
 /* ================= UI wiring ================= */
@@ -1150,10 +1292,19 @@ document.querySelectorAll('.diff-btn').forEach(b => b.addEventListener('click', 
 }));
 $('btnFight').addEventListener('click', startMatch);
 $('btnRematch').addEventListener('click', startMatch);
-$('btnMenu').addEventListener('click', () => { Sound.click(); over.classList.add('hidden'); hud.classList.add('hidden'); menu.classList.remove('hidden'); Game.mode = 'menu'; Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1); });
+$('btnMenu').addEventListener('click', exitToHome);
 $('btnHelp').addEventListener('click', () => { Sound.ensure(); Sound.click(); help.classList.remove('hidden'); });
 $('btnCloseHelp').addEventListener('click', () => { Sound.click(); help.classList.add('hidden'); });
 $('btnPause').addEventListener('click', () => { Sound.ensure(); togglePause(); });
+$('btnExit').addEventListener('click', askExit);
+$('btnPauseExit').addEventListener('click', askExit);
+$('btnExitYes').addEventListener('click', exitToHome);
+$('btnExitNo').addEventListener('click', () => {
+  Sound.click();
+  $('exitConfirm').classList.add('hidden');
+  paused = false; $('btnPause').textContent = '⏸';
+});
+$('btnResume').addEventListener('click', () => { Sound.ensure(); if (paused) togglePause(); });
 $('btnSound').addEventListener('click', () => {
   Sound.muted = !Sound.muted; $('btnSound').textContent = Sound.muted ? '🔇' : '🔊';
   if (!Sound.muted) { Sound.ensure(); Sound.click(); }
@@ -1169,20 +1320,8 @@ function showStats() {
 }
 try { showStats(); } catch (e) { console.warn('stats unavailable', e); }
 
-/* ================= Pose / animation ================= */
-/* ================= full-body animation =================
-   Rotations: z swings a limb in the cut plane (+ = forward), x swings it
-   sideways, y twists. Values are eased between key poses each frame so the
-   motion carries weight instead of snapping. */
-/* ================= full-body animation =================
-   Rotations: z swings a limb in the cut plane (+ = forward), x swings it
-   sideways, y twists. Values are eased between key poses each frame so the
-   motion carries weight instead of snapping. */
-/* ================= full-body animation =================
-   Rotations: z swings a limb in the cut plane (+ = forward), x swings it
-   sideways, y twists. Values are eased between key poses each frame so the
-   motion carries weight instead of snapping. */
-/* ================= full-body animation =================
+/* ================= Pose / animation =================
+   full-body animation
    Rotations: z swings a limb in the cut plane (+ = forward), x swings it
    sideways, y twists. Values are eased between key poses each frame so the
    motion carries weight instead of snapping. */
@@ -1393,6 +1532,14 @@ function poseFighter(f, t, dt) {
   }
 
   r.wound.visible = bloodOn && f.hp < 100;
+
+  // impact flash: the struck body lights up red for a split second
+  if (r.flashMats) {
+    const fl = f.flashT > 0 ? Math.pow(f.flashT / 0.16, 1.6) : 0;
+    for (let i = 0; i < r.flashMats.length; i++) {
+      r.flashMats[i].emissive.setRGB(fl * 0.62, fl * 0.07, fl * 0.05);
+    }
+  }
 }
 
 /* ================= HUD ================= */
@@ -1402,6 +1549,9 @@ function updateHUD() {
   $('eHp').style.width = (e.hp / e.maxHp * 100) + '%';
   $('pHpGhost').style.width = (p.hp / p.maxHp * 100) + '%';
   $('eHpGhost').style.width = (e.hp / e.maxHp * 100) + '%';
+  const pBar = $('pHp').parentElement, eBar = $('eHp').parentElement;
+  if (pBar) pBar.classList.toggle('low', p.hp / p.maxHp < 0.3);
+  if (eBar) eBar.classList.toggle('low', e.hp / e.maxHp < 0.3);
   $('pSt').style.width = p.stamina + '%';
   $('eSt').style.width = e.stamina + '%';
   const timerEl = $('timer');
@@ -1449,6 +1599,7 @@ function loop(now) {
   poseFighter(Game.enemy, now, dt);
   updateParticles(dt);
   updatePetals(now, dt);
+  updateEmbers(dt, now);
 
   // Home page / match over: slow cinematic drift across the dojo
   if (Game.mode === 'menu' || Game.mode === 'over') {
@@ -1476,6 +1627,8 @@ function loop(now) {
   const needed = clamp(spread / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect || 16 / 9)), 5.9, 21);
   camDist += (needed - camDist) * Math.min(1, dt * 4); // smooth dolly, no snapping
   let cx = midX * 0.9, cy = 1.62, cz = camDist;   // eye level
+  cx += Math.sin(now * 0.00071) * 0.022;            // slight handheld drift
+  cy += Math.sin(now * 0.00113 + 1.3) * 0.016;
   if (Game.shakeMag > 0.002) {
     cx += rand(-Game.shakeMag, Game.shakeMag); cy += rand(-Game.shakeMag, Game.shakeMag) * 0.6;
     Game.shakeMag *= Math.pow(0.001, dt);
