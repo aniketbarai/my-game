@@ -94,6 +94,10 @@ Verified with `node tools/sim.js` (5 simulated duels per difficulty, scripted op
 - **Layered distance** — four fogged ridgelines receding into the valley, a valley floor under
   the dojo, soft painted cloud sheets drifting in two depth layers, and low sheets of mist
   gliding behind the treeline. Lamps carry additive bloom cards.
+- **Two-sided crowd** — thirty spectators in three stepped rows behind a rope barrier, with
+  robes, obi, kasa hats, paper fans (about a third of them), a child in each front row, and a
+  lantern on a pole over each stand. Shared materials, no shadow casting, and the stands sway,
+  bounce and fan-wave according to who is winning.
 - Film grade overlay and animated grain on top of the 3D layer.
 - **Three lighting moods** — Sunset, Day and Night (picked as *Arena* on the home screen).
 - **Quality presets** (Low / Medium / High) change pixel ratio, shadow-map resolution,
@@ -126,7 +130,7 @@ stingers. Master / music / effects volumes are adjustable and persisted.
 ## Development tools
 
 ```bash
-node tools/smoke.js   # 278 automated checks: combat, AI, camera, UI, arenas, quality, atmosphere
+node tools/smoke.js   # 283 automated checks: combat, AI, camera, UI, arenas, quality, atmosphere
 node tools/sim.js     # AI balance: 5 scripted duels per difficulty
 node tools/probe.js   # blade reach per move vs distance (the table above)
 ```

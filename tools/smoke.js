@@ -1424,8 +1424,47 @@ T.Game.ai.update = aiStep;
   const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
   const pCount = T.Crowd.people.filter(p => p.side === 'player').length;
   const eCount = T.Crowd.people.filter(p => p.side === 'enemy').length;
-  check('two-sided background crowd built for both fighters', pCount === 9 && eCount === 9,
-    'player=' + pCount + ' enemy=' + eCount);
+  check('two-sided background crowd built for both fighters',
+    pCount === 15 && eCount === 15, 'player=' + pCount + ' enemy=' + eCount);
+
+  check('the crowd stands three rows deep, staggered and lifted',
+    (() => {
+      const lifts = new Set(T.Crowd.people.map(p => +(p.baseY - T.Physics.sampleGround(p.group.position.x, p.group.position.z).y).toFixed(2)));
+      const phases = new Set(T.Crowd.people.map(p => p.phase.toFixed(3)));
+      return lifts.size >= 3 && phases.size === T.Crowd.people.length;
+    })());
+
+  check('spectators have cloth, obi, heads and arms to animate',
+    (() => {
+      const p = T.Crowd.people[0];
+      return !!(p.group && p.torso && p.armL && p.armR) &&
+        p.torso.children.length >= 3 && p.group.children.length >= 3;
+    })());
+
+  check('some spectators wave paper fans and one child stands in each front row',
+    T.Crowd.people.filter(p => p.fan).length >= 8 &&
+    T.Crowd.people.filter(p => p.child).length === 2,
+    'fans=' + T.Crowd.people.filter(p => p.fan).length +
+    ' kids=' + T.Crowd.people.filter(p => p.child).length);
+
+  check('the stands carry a rope barrier, stepped planks and lantern light',
+    /rope barrier in front of the front row/.test(src) &&
+    /stepped platforms under the back two rows/.test(src) &&
+    /a lantern on a pole over each stand/.test(src) &&
+    /function fanTexture\(\)/.test(src));
+
+  check('the crowd shares materials and casts no shadows',
+    /const robeMats = \{/.test(src) &&
+    !/castShadow/.test(src.slice(src.indexOf('Background Crowd'), src.indexOf('cheer(side, amount) {'))) &&
+    (() => {
+      let casters = 0;
+      const groups = new Set(T.Crowd.people.map(p => p.group));
+      T.scene.traverse(o => {
+        if (!o.isMesh || !o.castShadow) return;
+        let n = o; while (n) { if (groups.has(n)) { casters++; return; } n = n.parent; }
+      });
+      return casters === 0;
+    })());
   check('player supporters clap when player leads; enemy supporters clap when opponent leads', (() => {
     const savedMode = T.Game.mode;
     T.Game.mode = 'fight';

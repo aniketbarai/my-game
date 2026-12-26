@@ -865,6 +865,23 @@ function moonTexture() {
   t.encoding = THREE.sRGBEncoding;
   return t;
 }
+/* a paper fan for the spectators: cream paper, red sun, bamboo ribs */
+function fanTexture() {
+  const W = 64, H = 96;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4ead2'; g.fillRect(0, 0, W, H);
+  g.fillStyle = 'rgba(196,30,44,0.9)';
+  g.beginPath(); g.arc(W / 2, H * 0.42, W * 0.24, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(120,96,64,0.55)'; g.lineWidth = 1.5;
+  for (let x = 6; x < W; x += 11) { g.beginPath(); g.moveTo(x, 6); g.lineTo(x, H - 6); g.stroke(); }
+  g.strokeStyle = 'rgba(90,64,40,0.8)'; g.lineWidth = 3;
+  g.strokeRect(1.5, 1.5, W - 3, H - 3);
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+
 /* A ridgeline as a filled silhouette. Layered at increasing distance and left
    to the fog, it gives the valley real aerial perspective; the old domes read
    as a row of grey hills no matter how far back they were pushed. */
@@ -3054,7 +3071,12 @@ const Projectiles = {
 /* ================= Background Crowd (Two-Sided Dynamic Supporters) =================
    Player supporters gather on the left (indigo/navy/gold). Opponent supporters
    gather on the right (crimson/charcoal/amber). Whoever holds the lead or lands
-   a big parry/guard-break/KO gets enthusiastic clapping, bounce, and stereo applause. */
+   a big parry/guard-break/KO gets enthusiastic clapping, bounce, and stereo applause.
+
+   Three stepped rows per stand behind a rope barrier, with lanterns over the
+   crowd so it reads as a viewing gallery rather than a line of figures. Shared
+   materials and geometry keep ~30 spectators cheap, and nothing here casts
+   shadows — they sit outside the tightened sun frustum anyway. */
 const Crowd = {
   people: [],
   lead: 'even',         // 'player' | 'enemy' | 'even'
@@ -3063,83 +3085,155 @@ const Crowd = {
   clapT: 0,
   init() {
     if (!webglOK || !scene) return;
-    const playerRobes = [0x1f3557, 0x26416b, 0x2c4a6e, 0x1a2a44];
-    const enemyRobes  = [0x5c1a20, 0x6e2323, 0x3b1e22, 0x4d1d1f];
-    const skinTones   = [0xe0b18e, 0xd49f79, 0xe6bb9a, 0xc8926d];
-    const hairMat     = new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.85 });
-    const hatMat      = new THREE.MeshStandardMaterial({ color: 0x9e7d47, roughness: 0.92 });
-    const obiP        = new THREE.MeshStandardMaterial({ color: 0xc29b4a, roughness: 0.88 });
-    const obiE        = new THREE.MeshStandardMaterial({ color: 0x9a5b32, roughness: 0.88 });
-    const pantsMat    = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.95 });
+    const playerRobes = [0x1f3557, 0x26416b, 0x2c4a6e, 0x1a2a44, 0x334f6d];
+    const enemyRobes  = [0x5c1a20, 0x6e2323, 0x3b1e22, 0x4d1d1f, 0x7a2a26];
+    const skinTones   = [0xe0b18e, 0xd49f79, 0xe6bb9a, 0xc8926d, 0xb07850];
+    const obiColours  = [0xc29b4a, 0x9a5b32, 0x7b8a5a, 0x5d6a8c];
 
-    const bodyGeo = new THREE.CylinderGeometry(0.145, 0.21, 0.82, 10);
-    const legGeo  = new THREE.CylinderGeometry(0.15, 0.19, 0.56, 10);
-    const headGeo = new THREE.SphereGeometry(0.115, 12, 10);
-    const hatGeo  = new THREE.ConeGeometry(0.28, 0.13, 12);
-    const armGeo  = new THREE.CylinderGeometry(0.038, 0.032, 0.38, 8);
-    const handGeo = new THREE.SphereGeometry(0.042, 8, 6);
+    // shared materials: thirty spectators out of a handful of them
+    const robeMats = {
+      player: playerRobes.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92 })),
+      enemy: enemyRobes.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92 }))
+    };
+    const skinMats  = skinTones.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 }));
+    const obiMats   = obiColours.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.86 }));
+    const hairMat   = new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.85 });
+    const hatMat    = new THREE.MeshStandardMaterial({ color: 0x9e7d47, roughness: 0.92 });
+    const pantsMat  = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.95 });
+    const fanMat    = new THREE.MeshStandardMaterial({ map: fanTexture(), roughness: 0.9, side: THREE.DoubleSide });
+
+    const geo = {
+      legs:  new THREE.CylinderGeometry(0.145, 0.185, 0.52, 10),
+      skirt: new THREE.ConeGeometry(0.235, 0.5, 12, 1, true),
+      body:  new THREE.CylinderGeometry(0.15, 0.2, 0.5, 10),
+      sash:  new THREE.CylinderGeometry(0.17, 0.178, 0.1, 10),
+      head:  new THREE.SphereGeometry(0.115, 10, 8),
+      hair:  new THREE.SphereGeometry(0.121, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      hat:   new THREE.ConeGeometry(0.3, 0.14, 12),
+      arm:   new THREE.CylinderGeometry(0.036, 0.03, 0.36, 7),
+      hand:  new THREE.SphereGeometry(0.04, 6, 5),
+      fan:   new THREE.PlaneGeometry(0.22, 0.3),
+      lamp:  new THREE.CylinderGeometry(0.19, 0.19, 0.36, 10)
+    };
+
+    // the stands: three stepped rows, each a little higher and further back
+    const rows = [
+      { z: -4.55, lift: 0.00, n: 5, start: 1.95 },
+      { z: -5.90, lift: 0.30, n: 5, start: 2.25 },
+      { z: -7.25, lift: 0.60, n: 5, start: 2.55 }
+    ];
 
     const spawnSide = (side, count) => {
-      const palette = side === 'player' ? playerRobes : enemyRobes;
-      const obiMat  = side === 'player' ? obiP : obiE;
-      const sign    = side === 'player' ? -1 : 1;
-      for (let i = 0; i < count; i++) {
-        const row = i >= 5 ? 1 : 0;
-        const idx = row ? i - 5 : i;
-        const cols = row ? 4 : 5;
-        const baseX = sign * (1.85 + idx * 1.18 + rand(-0.18, 0.18) + (row ? 0.45 : 0));
-        const baseZ = -4.7 - row * 1.15 + rand(-0.25, 0.25);
-        const scale = rand(0.92, 1.07);
-        const g = new THREE.Group();
-        const robeMat = new THREE.MeshStandardMaterial({ color: palette[i % palette.length], roughness: 0.92 });
-        const skinMat = new THREE.MeshStandardMaterial({ color: skinTones[i % skinTones.length], roughness: 0.72 });
+      const robes = robeMats[side];
+      const sign = side === 'player' ? -1 : 1;
+      let made = 0;
+      for (let r = 0; r < rows.length && made < count; r++) {
+        const row = rows[r];
+        for (let i = 0; i < row.n && made < count; i++, made++) {
+          const baseX = sign * (row.start + i * 1.08 + rand(-0.14, 0.14));
+          const baseZ = row.z + rand(-0.2, 0.2);
+          const child = r === 0 && i === 1;                 // one kid per front row
+          const scale = child ? rand(0.6, 0.68) : rand(0.94, 1.1);
+          const g = new THREE.Group();
+          const robeMat = robes[i % robes.length];
+          const skinMat = skinMats[(i + r) % skinMats.length];
+          const obiMat  = obiMats[(i + r * 2) % obiMats.length];
 
-        const legs = new THREE.Mesh(legGeo, pantsMat);
-        legs.position.y = 0.28; legs.castShadow = true; g.add(legs);
-        const torso = new THREE.Group(); torso.position.y = 0.58; g.add(torso);
-        const body = new THREE.Mesh(bodyGeo, robeMat);
-        body.position.y = 0.38; body.castShadow = true; torso.add(body);
-        const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.17, 0.12, 10), obiMat);
-        sash.position.y = 0.06; torso.add(sash);
+          const legs = new THREE.Mesh(geo.legs, pantsMat);
+          legs.position.y = 0.26; g.add(legs);
+          const skirt = new THREE.Mesh(geo.skirt, robeMat);
+          skirt.position.y = 0.6; g.add(skirt);
 
-        const head = new THREE.Mesh(headGeo, skinMat);
-        head.position.y = 0.92; head.castShadow = true; torso.add(head);
-        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.118, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
-        hair.position.set(0, 0.935, 0); torso.add(hair);
-        if (i % 5 === 1 || i % 5 === 3) {
-          // traditional straw kasa hat for varied silhouettes
-          const hat = new THREE.Mesh(hatGeo, hatMat);
-          hat.position.y = 1.04; hat.castShadow = true; torso.add(hat);
+          const torso = new THREE.Group(); torso.position.y = 0.72; g.add(torso);
+          const body = new THREE.Mesh(geo.body, robeMat);
+          body.position.y = 0.26; torso.add(body);
+          const sash = new THREE.Mesh(geo.sash, obiMat);
+          sash.position.y = 0.04; torso.add(sash);
+
+          const head = new THREE.Mesh(geo.head, skinMat);
+          head.position.y = 0.72; torso.add(head);
+          const headwear = (i + r) % 4;
+          if (headwear === 1) {
+            const hat = new THREE.Mesh(geo.hat, hatMat);   // straw kasa
+            hat.position.y = 0.82; torso.add(hat);
+          } else {
+            const hair = new THREE.Mesh(geo.hair, hairMat);
+            hair.position.y = 0.735; torso.add(hair);
+          }
+
+          const makeArm = (sx) => {
+            const pv = new THREE.Group();
+            pv.position.set(sx * 0.175, 0.52, 0.03);
+            const limb = new THREE.Mesh(geo.arm, robeMat);
+            limb.position.y = -0.16; pv.add(limb);
+            torso.add(pv);
+            return pv;
+          };
+          const armL = makeArm(-1), armR = makeArm(1);
+
+          // roughly one in three waves a paper fan while the side is celebrating
+          let fan = null;
+          if ((i * 3 + r) % 3 === 0) {
+            fan = new THREE.Mesh(geo.fan, fanMat);
+            fan.position.set(0, -0.44, 0.02);
+            fan.rotation.x = 0.2;
+            armR.add(fan);
+          }
+
+          g.scale.setScalar(scale);
+          g.position.set(baseX, Physics.sampleGround(baseX, baseZ).y + row.lift, baseZ);
+          g.rotation.y = Math.atan2(-baseX * 0.45, 5.2) + rand(-0.25, 0.25);
+          scene.add(g);
+          this.people.push({
+            side, group: g, torso, armL, armR, fan, child,
+            baseY: g.position.y, phase: rand(0, Math.PI * 2),
+            tempo: rand(6.2, 9.6), sway: rand(0.4, 1.2), excite: 0
+          });
         }
-
-        // hinged clapping arms
-        const makeArm = (s) => {
-          const pv = new THREE.Group();
-          pv.position.set(s * 0.18, 0.66, 0.04);
-          const limb = new THREE.Mesh(armGeo, robeMat);
-          limb.position.y = -0.17; pv.add(limb);
-          const hand = new THREE.Mesh(handGeo, skinMat);
-          hand.position.y = -0.36; pv.add(hand);
-          torso.add(pv);
-          return pv;
-        };
-        const armL = makeArm(-1), armR = makeArm(1);
-
-        g.scale.setScalar(scale);
-        g.position.set(baseX, Physics.sampleGround(baseX, baseZ).y, baseZ);
-        // turn slightly inward to watch the duel
-        g.rotation.y = Math.atan2(-baseX * 0.45, 5.2);
-        scene.add(g);
-        this.people.push({
-          side, group: g, torso, armL, armR,
-          baseY: g.position.y, phase: rand(0, Math.PI * 2),
-          tempo: rand(6.8, 9.4), excite: 0
-        });
       }
     };
     this.people = [];
-    spawnSide('player', 9);
-    spawnSide('enemy', 9);
+    spawnSide('player', 15);
+    spawnSide('enemy', 15);
+
+    /* ---- the stands themselves: stepped planks, a rope barrier and lanterns ---- */
+    const plankMat = new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 0.95 });
+    const postMat  = new THREE.MeshStandardMaterial({ color: 0x3a2a1e, roughness: 0.9 });
+    const ropeMat  = new THREE.MeshStandardMaterial({ color: 0xbfa06a, roughness: 0.95 });
+    [-1, 1].forEach(sign => {
+      // stepped platforms under the back two rows
+      [[0.3, -5.90], [0.6, -7.25]].forEach(([h, z]) => {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(6.0, h, 1.35), plankMat);
+        deck.position.set(sign * 4.7, h / 2, z);
+        deck.receiveShadow = true;
+        scene.add(deck);
+      });
+      // rope barrier in front of the front row
+      [[2.0], [8.6]].forEach(([px]) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 1.0, 8), postMat);
+        post.position.set(sign * px, 0.5, -3.95);
+        scene.add(post);
+      });
+      [0.82, 0.56].forEach(y => {
+        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 6.7, 6), ropeMat);
+        rope.rotation.z = Math.PI / 2;
+        rope.position.set(sign * 5.3, y, -3.95);
+        scene.add(rope);
+      });
+      // a lantern on a pole over each stand, so the crowd is actually lit
+      // the pole stands clear of the sakura canopies, arm reaching in over the seats
+      const poleX = sign * 9.8, poleZ = -4.3;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.3, 8), postMat);
+      pole.position.set(poleX, 1.65, poleZ); scene.add(pole);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.9, 6), postMat);
+      arm.rotation.z = Math.PI / 2;
+      arm.position.set(poleX - sign * 0.45, 3.25, poleZ); scene.add(arm);
+      const shade = new THREE.Mesh(geo.lamp,
+        new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xff9a3c, emissiveIntensity: 1.0, roughness: 0.8 }));
+      shade.position.set(poleX - sign * 0.86, 3.0, poleZ); scene.add(shade);
+      const glow = glowSprite(1.9, 0xffb066, 0.45);
+      glow.position.set(poleX - sign * 0.86, 3.0, poleZ + 0.02); scene.add(glow);
+    });
   },
   cheer(side, amount) {
     if (side === 'player') this.boostPlayer = Math.max(this.boostPlayer, amount || 1.0);
@@ -3179,10 +3273,20 @@ const Crowd = {
       sp.armL.rotation.z = lerp(-0.08, -0.52 + clapAmt * 0.50, Math.min(1, sp.excite * 1.1));
       sp.armR.rotation.z = lerp(0.08,   0.52 - clapAmt * 0.50, Math.min(1, sp.excite * 1.1));
 
-      // energetic torso bounce + forward lean when supporting side leads
-      const bounce = Math.abs(Math.sin(tSec * sp.tempo * 0.5 + sp.phase)) * 0.055 * sp.excite;
+      // energetic torso bounce + forward lean when the supporting side leads
+      const bounce = Math.abs(Math.sin(tSec * sp.tempo * 0.5 + sp.phase)) * (sp.child ? 0.085 : 0.055) * sp.excite;
       sp.group.position.y = sp.baseY + bounce;
       sp.torso.rotation.x = 0.05 * Math.sin(tSec * 1.6 + sp.phase) + 0.14 * clamp(sp.excite, 0, 1);
+      // quiet weight shift while nothing is happening, so the stands are never statues
+      const idle = 1 - clamp(sp.excite, 0, 1) * 0.6;
+      sp.torso.rotation.z = 0.035 * Math.sin(tSec * 0.7 * sp.sway + sp.phase) * idle;
+      sp.group.rotation.y += Math.sin(tSec * 0.5 * sp.sway + sp.phase) * 0.0006 * idle;
+      sp.group.position.x += Math.sin(tSec * 0.6 * sp.sway + sp.phase * 1.7) * 0.0009 * idle;
+      // paper fans get waved once the stand is celebrating
+      if (sp.fan) {
+        sp.fan.rotation.z = Math.sin(tSec * sp.tempo * 1.35 + sp.phase) * 0.55 * clamp(sp.excite, 0, 1);
+        sp.fan.rotation.x = 0.2 + Math.sin(tSec * 2.1 + sp.phase) * 0.12 * clamp(sp.excite, 0, 1);
+      }
     }
 
     // subtle stereo-panned crowd clapping audio during active lead / cheers
