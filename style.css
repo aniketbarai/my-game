@@ -667,3 +667,81 @@ button:focus-visible,.diff-btn:focus-visible{outline:2px solid var(--cyan);outli
   .gate-card::after, .gate-ember, .gate-halo{animation:none;}
   .gate-ember{display:none;}
 }
+
+/* ================= CINEMATIC SAMURAI HUD POLISH ================= */
+.topbar{padding:12px 18px;}
+.logo span{color:#e11d48;}
+.icon-btn{
+  border-radius:11px;
+  border:1px solid rgba(255,245,230,.14);
+  background:linear-gradient(180deg, rgba(22,19,24,.78), rgba(10,8,12,.84));
+  box-shadow:0 6px 18px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.08);
+  backdrop-filter:blur(10px);
+  transition:transform .16s cubic-bezier(.22,.68,0,1.2), border-color .18s ease, background .18s ease;
+}
+.icon-btn:hover{border-color:rgba(217,169,58,.65); transform:translateY(-1px);}
+.icon-btn:active{transform:scale(.95);}
+
+.hud{top:62px; left:clamp(14px,2.5vw,32px); right:clamp(14px,2.5vw,32px); gap:clamp(12px,2vw,24px);}
+.fighter-hud{max-width:390px;}
+.fighter-hud .name{
+  font-size:12px; letter-spacing:.22em; color:#f4ede1;
+  text-shadow:0 2px 10px rgba(0,0,0,.9); margin-bottom:6px;
+}
+.bar{
+  height:14px; border-radius:4px;
+  background:linear-gradient(180deg, rgba(8,6,10,.86), rgba(18,14,20,.78));
+  border:1px solid rgba(217,169,58,.28);
+  box-shadow:0 4px 16px rgba(0,0,0,.45), inset 0 1px 3px rgba(0,0,0,.7);
+  margin-bottom:6px;
+}
+.fighter-hud.left .bar{transform:skewX(-12deg);}
+.fighter-hud.right .bar{transform:skewX(12deg);}
+.fighter-hud.left .hp-num{transform:skewX(12deg);}
+.fighter-hud.right .hp-num{transform:skewX(-12deg);}
+.bar .fill{transition:width .18s cubic-bezier(.22,1,.36,1);}
+.bar .ghost{background:rgba(248,236,214,.62); transition:width .72s cubic-bezier(.22,1,.36,1) .22s;}
+.fighter-hud.left .bar.hp .fill{
+  background:linear-gradient(90deg, #b89448 0%, #e6d5b2 55%, #f8f1e1 100%);
+  box-shadow:0 0 14px rgba(230,213,178,.32), inset 0 1px 0 rgba(255,255,255,.45);
+}
+.fighter-hud.right .bar.hp .fill{
+  background:linear-gradient(90deg, #7f1d1d 0%, #be123c 55%, #e11d48 100%);
+  box-shadow:0 0 14px rgba(225,29,72,.35), inset 0 1px 0 rgba(255,205,210,.35);
+}
+.bar.stamina{height:6px; border-color:rgba(255,245,230,.14);}
+.bar.stamina .fill{background:linear-gradient(90deg, #926d27, #d7a93a, #f3d27a);}
+.bar.hp.low{border-color:rgba(225,29,72,.7); box-shadow:0 0 16px rgba(225,29,72,.28);}
+
+.timer-box{
+  border-radius:12px; padding:6px 18px; min-width:92px;
+  background:linear-gradient(180deg, rgba(20,16,22,.82), rgba(8,7,11,.9));
+  border:1px solid rgba(217,169,58,.32);
+  box-shadow:0 10px 28px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,245,220,.08);
+  backdrop-filter:blur(10px);
+}
+#timer{color:#f8f1e1; font-size:28px; letter-spacing:.04em;}
+.round-label{color:#d7a93a; font-size:10px; letter-spacing:.26em; margin-top:2px;}
+
+.announce{
+  color:#f8f1e1; letter-spacing:.14em;
+  text-shadow:0 6px 32px rgba(0,0,0,.85), 0 0 28px rgba(217,169,58,.45);
+}
+.announce.ko{color:#f43f5e; text-shadow:0 6px 32px rgba(0,0,0,.9), 0 0 36px rgba(225,29,72,.65);}
+.combo{
+  font-size:18px; letter-spacing:.18em; color:#f3d27a;
+  padding:4px 14px; border-radius:999px;
+  background:rgba(12,9,14,.55); border:1px solid rgba(217,169,58,.28);
+  text-shadow:0 2px 12px rgba(0,0,0,.8); backdrop-filter:blur(6px);
+}
+.panel{
+  background:linear-gradient(180deg, rgba(22,17,24,.94), rgba(9,7,12,.97));
+  border:1px solid rgba(217,169,58,.22);
+  box-shadow:0 32px 72px rgba(0,0,0,.72), inset 0 1px 0 rgba(255,245,225,.06);
+  backdrop-filter:blur(12px);
+}
+.btn-primary{
+  transition:transform .16s cubic-bezier(.22,.68,0,1.2), filter .18s ease, box-shadow .18s ease;
+}
+.btn-primary:active{transform:scale(.98);}
+

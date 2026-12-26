@@ -1761,6 +1761,15 @@ function buildFighter(colors) {
   const skirt = new THREE.Group(); hips.add(skirt); rig.skirt = skirt;
   const skirtMesh = mk(lathe([[0.185, 0.04], [0.215, -0.1], [0.25, -0.26], [0.275, -0.4]], 28), hakama);
   skirtMesh.scale.set(0.78, 1, 1.06); skirt.add(skirtMesh);
+  // hakama pleat folds so the trousers read as real folded cloth rather than a smooth bell
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.25;
+    const pleat = mk(new THREE.BoxGeometry(0.022, 0.42, 0.028), hakama);
+    pleat.position.set(Math.cos(a) * 0.175, -0.18, Math.sin(a) * 0.235);
+    pleat.rotation.z = Math.cos(a) * 0.18;
+    pleat.rotation.x = -Math.sin(a) * 0.18;
+    skirt.add(pleat);
+  }
   // kusazuri: layered lacquered armor tassets over the thighs
   for (let i = 0; i < 3; i++) {
     const tasset = mk(new THREE.BoxGeometry(0.024, 0.085, 0.19), lacquer);
@@ -1789,7 +1798,7 @@ function buildFighter(colors) {
   const torso = new THREE.Group(); torso.position.y = 0.1; hips.add(torso); rig.torso = torso;
 
   const chest = mk(lathe([[0.155, 0], [0.172, 0.1], [0.185, 0.2], [0.19, 0.3], [0.178, 0.38], [0.155, 0.44]], 28), kimono);
-  chest.scale.set(0.7, 1, 1.12); torso.add(chest);
+  chest.scale.set(0.7, 1, 1.12); torso.add(chest); rig.chest = chest;
 
   // do: layered lacquered chest cuirass plates with subtle lacing trim
   for (let i = 0; i < 4; i++) {
@@ -1883,6 +1892,13 @@ function buildFighter(colors) {
   const headband = new THREE.Mesh(new THREE.TorusGeometry(0.099, 0.0085, 8, 24), obi);
   headband.rotation.x = Math.PI / 2;
   headband.position.set(0.004, 0.142, 0); headband.scale.set(1, 0.9, 1); head.add(headband);
+  if (colors.crest) {
+    // golden crescent maedate crest for the Ronin / Shogun silhouette
+    const crest = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.007, 8, 20, Math.PI * 1.15), gold);
+    crest.position.set(0.095, 0.175, 0);
+    crest.rotation.set(0, Math.PI / 2, Math.PI * 0.92);
+    head.add(crest);
+  }
   const bandTail = new THREE.Group();
   bandTail.position.set(-0.096, 0.138, 0);
   head.add(bandTail); rig.bandTail = bandTail;
@@ -2045,6 +2061,12 @@ function buildFighter(colors) {
     const kneeCap = mk(new THREE.SphereGeometry(0.075, 14, 12), hakama); knee.add(kneeCap);
     const shin = mk(lathe([[0.09, 0.01], [0.096, -0.12], [0.108, -0.25], [0.114, -0.33], [0.04, -0.34], [0.038, -0.41]], 14), hakama);
     knee.add(shin);
+    // suneate: armored shin guard plates strapped over the lower leg
+    const suneate = mk(new THREE.BoxGeometry(0.018, 0.24, 0.072), lacquer);
+    suneate.position.set(0.088, -0.2, 0); knee.add(suneate);
+    const shinBand = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.064, 0.02, 12), leather);
+    shinBand.position.y = -0.14; shinBand.scale.set(1.25, 1, 1.0); knee.add(shinBand);
+    const shinBand2 = shinBand.clone(); shinBand2.position.y = -0.26; knee.add(shinBand2);
     // tabi + waraji sandal on an ankle joint, so the sole can stay flat
     const ankle = new THREE.Group(); ankle.position.y = -0.39; knee.add(ankle);
     const foot = mk(new THREE.BoxGeometry(0.17, 0.052, 0.088), leather);
@@ -2274,9 +2296,25 @@ class Fighter {
   }
   canAct() {
     return !this.dead && this.staggerT <= 0 && this.exhaustT <= 0 &&
-      (this.state === 'idle' || this.state === 'walk' || this.state === 'jump' || this.state === 'block');
+      (this.state === 'idle' || this.state === 'walk' || this.state === 'crouch' || this.state === 'jump' || this.state === 'block');
   }
   isBusy() { return this.state === 'draw' || this.state === 'victory' || this.state === 'ko'; }
+  /* bend down low to duck high cuts and recover stamina faster */
+  setCrouch(on) {
+    if (this.dead || !this.onGround || this.blocking || this.staggerT > 0 || this.exhaustT > 0) return false;
+    if (on && (this.state === 'idle' || this.state === 'walk')) {
+      this.state = 'crouch'; this.stateT = 0; this.vx *= 0.25;
+      this.sp.lean.v += 1.4;
+      Sound.armor();
+      return true;
+    }
+    if (!on && this.state === 'crouch') {
+      this.state = 'idle'; this.stateT = 0;
+      this.sp.lean.v -= 0.8;
+      return true;
+    }
+    return false;
+  }
   /* queue an attack; a second press during a swing chains the next cut */
   queueAttack(kind) {
     this.buffer = kind || 'light';
@@ -2445,6 +2483,13 @@ class Fighter {
     const sz = wp.z;
     if (this.invulnT > 0) { Sound.whiff(); return { result: 'dodged', dmg: 0 }; }
     const height = atk.height || 'mid';
+    // bending low lets high cuts (overhead / pommel) whistle right over your head
+    if (this.state === 'crouch' && height === 'high') {
+      Sound.whiff();
+      showCombo('DUCKED!', '#e2e8f0');
+      this.sp.lean.v += 1.2;
+      return { result: 'ducked', dmg: 0 };
+    }
     // high guard stops high + mid; low guard stops low + mid
     const guardMatch = this.guard === 'high' ? height !== 'low' : height !== 'high';
     const parried = this.blocking && guardMatch && (Game.time - this.blockStart) < 0.18;
@@ -2559,7 +2604,7 @@ class Fighter {
     this.exhaustT = Math.max(0, this.exhaustT - dt);
     this.comboT -= dt; if (this.comboT <= 0) this.combo = 0;
 
-    const regen = this.exhaustT > 0 ? 26 : (this.blocking ? 7 : (this.state === 'attack' ? 4 : (this.state === 'walk' ? 15 : 20)));
+    const regen = this.exhaustT > 0 ? 26 : (this.blocking ? 7 : (this.state === 'attack' ? 4 : (this.state === 'crouch' ? 24 : (this.state === 'walk' ? 15 : 20))));
     this.stamina = clamp(this.stamina + regen * dt, 0, 100);
     if (this.stamina <= 0.5 && this.exhaustT <= 0 && this.state !== 'attack') {
       this.exhaustT = 0.85; this.blocking = false; Sound.exhaust();
@@ -2944,7 +2989,7 @@ if (webglOK) {
   Game.player = new Fighter(-2.2, 1, { skin: 0xe8b48c, kimono: 0x233149, hakama: 0x1a2233,
   obi: 0xb08d3f, hair: 0x14100e, ring: 0x22d3ee }, 'YOU');
   Game.enemy = new Fighter(2.2, -1, { skin: 0xd9a273, kimono: 0x5a1219, hakama: 0x2b1216,
-  obi: 0x8f7a4a, hair: 0x100c0a, ring: 0xf43f5e }, 'RONIN');
+  obi: 0x8f7a4a, hair: 0x100c0a, ring: 0xf43f5e, armor: 0x1e1416, crest: true }, 'RONIN');
   Game.ai = new AI(Game.enemy, 'normal');
   linearizeColors(scene);
   resizeRenderer();
@@ -3038,14 +3083,19 @@ function readPlayerInput() {
   const left = keys['a'] || keys['arrowleft'] || touch.left;
   const right = keys['d'] || keys['arrowright'] || touch.right;
   const block = keys['k'] || keys['g'] || touch.block;
+  const down = keys['s'] || keys['arrowdown'] || touch.low;
   const speed = 3.4;
   if (p.canAct() && !p.blocking) {
     if (left && !right) { p.vx = -speed; p.state = p.onGround ? 'walk' : p.state; }
     else if (right && !left) { p.vx = speed; p.state = p.onGround ? 'walk' : p.state; }
-    else { p.vx = 0; if (p.state === 'walk') p.state = 'idle'; }
+    else if (down && p.onGround) { p.vx = 0; p.setCrouch(true); }
+    else {
+      p.vx = 0;
+      if (p.state === 'walk') p.state = 'idle';
+      else if (p.state === 'crouch') p.setCrouch(false);
+    }
   } else if (p.blocking) p.vx = 0;
-  const lowGuard = keys['s'] || keys['arrowdown'] || touch.low;
-  p.setBlock(!!block, lowGuard ? 'low' : 'high');
+  p.setBlock(!!block, down ? 'low' : 'high');
   if (jumpQueued) {
     if (p.jump()) { jumpQueued = false; jumpHold = 0; }
     else { jumpHold += 1 / 60; if (jumpHold > 0.16) { jumpQueued = false; jumpHold = 0; } }  // stale presses expire
@@ -3589,6 +3639,17 @@ function poseFighter(f, t, dt) {
     legRz = 0.5; legLz = -0.3; kneeRz = -0.95; kneeLz = -0.55;
     shRz = 1.25; shLz = 0.45; elLz = 1.1;
     torX = 0.1; hipY = 0.95; skirtX = 0.12;
+  } else if (f.state === 'crouch') {
+    // deep low bend: drops head under high swings, keeps blade coiled and ready to counter
+    hipY = 0.62 + breathe * 0.008;
+    hipTwist = -0.14;
+    torX = 0.28 + breathe * 0.01; torY = 0.12; torZ = -0.04;
+    headX = -0.22; headY = -0.04;
+    legRz = 0.92; legLz = -0.78; kneeRz = -1.32; kneeLz = -1.18;
+    legRx = 0.12; legLx = -0.12;
+    shRz = 1.48; shRx = 0.18; elRz = 0.82; wristZ = -0.28;
+    shLz = 1.22; shLx = 0.1; elLz = 1.05;
+    skirtX = 0.22;
   } else if (f.state === 'block') {
     if (f.guard === 'low') {
       // low diagonal guard: drop the hips and angle the blade across the legs
@@ -3808,7 +3869,7 @@ function poseFighter(f, t, dt) {
   r.elR.rotation.z = lerp(r.elR.rotation.z, elRz, kAtk);
   /* the free hand holds the hilt: solve the arm for real instead of guessing.
      Torso space, 2-bone IK aimed at a grip point on the tsuka. */
-  const twoHanded = f.state === 'idle' || f.state === 'walk' || f.state === 'attack' ||
+  const twoHanded = f.state === 'idle' || f.state === 'walk' || f.state === 'crouch' || f.state === 'attack' ||
                     f.state === 'block' || f.state === 'dash';
   if (twoHanded && r.ikGrip) {
     r.torso.updateMatrixWorld(true);                    // so the sword is where we just posed it
@@ -3859,6 +3920,12 @@ function poseFighter(f, t, dt) {
   const tailTarget = clamp(-(f.mv || 0) * f.facing * 0.14 - windPush - Math.sin(t * 0.004 + f.x) * 0.08, -0.65, 0.35);
   if (r.obiTail) r.obiTail.rotation.z = spring(f.sp.obiTail, tailTarget, 75, 5.5, h);
   if (r.bandTail) r.bandTail.rotation.z = spring(f.sp.bandTail, tailTarget * 1.25 - 0.1, 88, 5.0, h);
+  // real-time ribcage breathing expansion (stronger when low on stamina)
+  if (r.chest && !f.dead) {
+    const breathAmp = f.stamina < 35 ? 0.032 : 0.014;
+    const bx = 1 + breathe * breathAmp;
+    r.chest.scale.set(0.7 * bx, 1, 1.12 * (1 + breathe * breathAmp * 0.8));
+  }
   // visible fatigue breathing & shoulder slump when stamina runs low
   if (!f.dead && f.stamina < 35 && f.state !== 'attack') {
     const tired = (35 - f.stamina) / 35;
