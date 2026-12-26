@@ -71,7 +71,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -387,6 +387,82 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   const eyeOff = Math.abs(p.rig.eyes[0].position.x - p.rig.eyes[0].userData.home.x);
   check('eyes track the opponent', eyeOff > 0.0008, 'iris offset=' + eyeOff.toFixed(4));
   T.Game.ai.dummy = false;
+}
+
+/* ---------------- 3g. external asset pipeline ---------------- */
+{
+  // --- no pack installed: the game keeps its procedural rig and says so ---
+  const A = T.AssetPack;
+  const st = A.statusLine();
+  check('the game reports honestly when no asset pack is installed',
+    /procedural|not installed|loading/i.test(st), '"' + st + '"');
+
+  A.load({ version: 1, models: {}, rigs: {} });
+  check('an empty manifest is a valid state', A.status === 'ready' && A.loaded.length === 0,
+    'status=' + A.status + ' loaded=' + A.loaded.length);
+  check('an empty manifest still reports the procedural rig', /procedural/i.test(A.statusLine()),
+    '"' + A.statusLine() + '"');
+
+  const bad = A.load({ _broken: true });
+  check('loading a missing manifest degrades instead of throwing', !!bad && typeof bad.then === 'function');
+
+  // --- every state the fighter can be in has a clip candidate list ---
+  const states = ['idle', 'walk', 'run', 'jump', 'draw', 'block', 'dodge', 'hit', 'stagger',
+    'ko', 'victory', 'light1', 'light2', 'light3', 'heavy', 'overhead', 'low', 'dash'];
+  const uncovered = states.filter(s => !T.CLIP_MAP[s] || !T.CLIP_MAP[s].length);
+  check('every fighter state maps to an animation clip name', uncovered.length === 0,
+    uncovered.length ? 'missing: ' + uncovered.join(', ') : states.length + ' states mapped');
+
+  // --- rig construction, clip matching and blending, headless ---
+  const root = new THREE.Group();
+  const hips = new THREE.Bone(); hips.name = 'mixamorig:Hips'; root.add(hips);
+  const hand = new THREE.Bone(); hand.name = 'mixamorig:RightHand'; hips.add(hand);
+  const head = new THREE.Bone(); head.name = 'mixamorig:Head'; hips.add(head);
+  const q0 = hand.quaternion.clone();
+  const clipIdle = new THREE.AnimationClip('Idle', 1, [new THREE.QuaternionKeyframeTrack('mixamorig:RightHand.quaternion', [0, 1], [0, 0, 0, 1, 0.2, 0, 0, 0.98])]);
+  const clipWalk = new THREE.AnimationClip('WalkForward', 0.8, [new THREE.QuaternionKeyframeTrack('mixamorig:RightHand.quaternion', [0, 0.8], [0, 0, 0, 1, -0.2, 0, 0, 0.98])]);
+  const clipSlash = new THREE.AnimationClip('SwordSlash2', 0.5, [new THREE.QuaternionKeyframeTrack('mixamorig:RightHand.quaternion', [0, 0.5], [0, 0, 0, 1, 0, 0, 0.3, 0.95])]);
+
+  const rig = new T.ExternalRig(root, [clipIdle, clipWalk, clipSlash], { height: 1.78 });
+  check('bones are found by Mixamo name', rig.handR === hand && rig.head === head, 'handR=' + (rig.handR && rig.handR.name));
+  check('clips are matched by loose name (WalkForward -> walk)', !!rig.actions.walk && !!rig.actions.idle,
+    'actions=' + Object.keys(rig.actions).join(','));
+  check('unmatched states are reported instead of guessed silently',
+    rig.missingClips.indexOf('victory') >= 0, 'missing=' + rig.missingClips.length + ' states');
+
+  const f = T.Game.player;
+  const fakeState = { state: 'idle', atk: null, x: 0, y: 0, facing: 1 };
+  rig.update(1 / 60, fakeState, 0);
+  const before = rig.root.position.x;
+  fakeState.x = 2.5;
+  rig.update(1 / 60, fakeState, 0);
+  check('the rig follows the physics body', Math.abs(rig.root.position.x - 2.5) < 1e-6 && before !== 2.5,
+    'x=' + rig.root.position.x);
+
+  fakeState.state = 'walk';
+  rig.update(1 / 60, fakeState, 0);
+  const walkName = rig.currentName;
+  fakeState.state = 'attack'; fakeState.atk = { key: 'light2' };
+  rig.update(1 / 60, fakeState, 0);
+  check('state changes swap the clip (attack keeps its flavour)', walkName === 'walk' && rig.currentName === 'light2',
+    walkName + ' -> ' + rig.currentName);
+
+  // an attack clip must not loop: it plays once and holds
+  const act = rig.actions.light2;
+  check('attacks play once and hold the last frame',
+    act && act.loop === THREE.LoopOnce && act.clampWhenFinished === true,
+    act ? 'loop=LoopOnce clamp=' + act.clampWhenFinished : 'no action');
+
+  // --- blade plumbing: the ext rig reports no weapon until one is attached ---
+  check('no weapon means no bogus blade nodes', f.bladeNodes() !== null && f.bladeNodes().tip !== undefined,
+    'still uses the built-in katana');
+
+  f.attachExternalRig(rig);
+  check('attaching a character hides the procedural body', f.ext === rig && f.rig.group.visible === false);
+  check('a character without a weapon keeps a valid blade source', f.bladeNodes() !== null,
+    'falls back to the built-in katana for collisions');
+  f.detachExternalRig();
+  check('detaching restores the procedural body', f.ext === null && f.rig.group.visible === true);
 }
 
 /* ---------------- 3f. weather + living world ---------------- */

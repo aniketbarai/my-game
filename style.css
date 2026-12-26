@@ -333,3 +333,8 @@ button:focus-visible,.diff-btn:focus-visible{outline:2px solid var(--cyan);outli
   .set-row{flex-direction:column;align-items:flex-start;gap:8px;}
   .slider{width:100%;}
 }
+
+/* ASSET PACK STATUS */
+.asset-status { font-size: 12px; letter-spacing: .04em; color: #cbd5e1; text-align: right; max-width: 60%; line-height: 1.35; }
+.asset-status.warn { color: #fbbf24; }
+.asset-status.ok { color: #34d399; }

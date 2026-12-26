@@ -1121,6 +1121,289 @@ const Weather = {
   }
 };
 
+
+/* ============================================================================
+   EXTERNAL ASSET PIPELINE  (glTF/GLB + skinned humanoids + animation clips)
+
+   The game ships with a fully procedural rig, so it always runs. When a real
+   asset pack is dropped into /assets (see ASSET_CREDITS.md and assets/README.md)
+   this layer swaps the character, weapon and clips in without touching gameplay:
+   every fighter keeps its physics body, colliders and blade sweep, only the
+   visuals and the pose source change.
+   ========================================================================== */
+const ASSET_MANIFEST_URL = 'assets/manifest.json';
+
+/* which clip answers each game state; first hit wins, so list most specific first */
+const CLIP_MAP = {
+  idle:     ['idle', 'Idle', 'idle_sword', 'SwordIdle', 'CombatIdle', 'sword and shield idle', 'unarmed idle'],
+  walk:     ['walk', 'Walk', 'walking', 'walk_fwd', 'WalkForward', 'walking (1)'],
+  run:      ['run', 'Run', 'running', 'jog', 'RunForward'],
+  jump:     ['jump', 'Jump', 'jump_up', 'JumpUp'],
+  draw:     ['draw', 'Draw', 'draw_sword', 'SwordDraw', 'sword draw', 'Sheath'],
+  block:    ['block', 'Block', 'blocking', 'block_idle', 'SwordBlock', 'guard'],
+  dodge:    ['dodge', 'Dodge', 'roll', 'Roll', 'dodge_roll', 'backflip', 'sidestep'],
+  hit:      ['hit', 'Hit', 'hit_reaction', 'HitReaction', 'take_damage', 'recieve hit', 'receive hit'],
+  stagger:  ['stagger', 'Stagger', 'staggered', 'stumble', 'Stunned'],
+  ko:       ['death', 'Death', 'die', 'Dying', 'death_forward'],
+  victory:  ['victory', 'Victory', 'taunt', 'cheer', 'VictoryIdle'],
+  attack:   ['attack', 'Attack', 'slash', 'Slash', 'sword_slash', 'SwordSlash', 'attack1'],
+  light1:   ['light1', 'attack_light_1', 'slash_1', 'SwordSlash1', 'attack_1', 'slash'],
+  light2:   ['light2', 'attack_light_2', 'slash_2', 'SwordSlash2', 'attack_2'],
+  light3:   ['light3', 'attack_light_3', 'slash_3', 'SwordSlash3', 'attack_3'],
+  heavy:    ['heavy', 'attack_heavy', 'slash_heavy', 'SwordSlashHeavy', 'heavy_attack', 'Smash'],
+  overhead: ['overhead', 'attack_overhead', 'slash_down', 'OverheadSlash'],
+  low:      ['low', 'attack_low', 'slash_low', 'LowSweep'],
+  dash:     ['dash', 'attack_dash', 'thrust', 'Lunge', 'Stinger']
+};
+
+/* states that must not loop: they play once and hold their last frame */
+const ONE_SHOT = { draw: 1, dodge: 1, hit: 1, stagger: 1, ko: 1, victory: 1,
+  attack: 1, light1: 1, light2: 1, light3: 1, heavy: 1, overhead: 1, low: 1, dash: 1 };
+
+function normName(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+/* attachment points we look for on a humanoid skeleton, Mixamo names included */
+const BONE_ALIASES = {
+  handR: ['mixamorigrighthand', 'righthand', 'handr', 'handright', 'rhand', 'bip01righthand'],
+  handL: ['mixamoriglefthand', 'lefthand', 'handl', 'handleft', 'lhand', 'bip01lefthand'],
+  hips:  ['mixamorighips', 'hips', 'pelvis', 'root', 'bip01pelvis'],
+  head:  ['mixamorighead', 'head', 'bip01head'],
+  spine: ['mixamorigspine2', 'spine2', 'spine1', 'chest', 'spine']
+};
+
+function findBone(root, keys) {
+  const want = keys.map(normName);
+  let hit = null;
+  root.traverse(o => {
+    if (hit || !o.isBone) return;
+    const n = normName(o.name);
+    if (want.indexOf(n) >= 0) hit = o;
+  });
+  if (hit) return hit;
+  // looser pass: name contains the keyword (mixamorig:RightHand_01 etc.)
+  root.traverse(o => {
+    if (hit || !o.isBone) return;
+    const n = normName(o.name);
+    for (let i = 0; i < want.length; i++) if (n.indexOf(want[i]) >= 0) { hit = o; return; }
+  });
+  return hit;
+}
+
+const AssetPack = {
+  status: 'idle',            // idle | loading | ready | missing | error
+  error: '', manifest: null,
+  loaded: [], missing: [], clips: {},
+
+  /* read the manifest, then every glb it points at */
+  load(override) {
+    const self = this;
+    if (override && typeof override === 'object') {          // tests and offline use
+      this.manifest = override; this.status = 'ready';
+      this.indexSlots();
+      return Promise.resolve(this);
+    }
+    this.status = 'loading';
+    if (typeof fetch !== 'function') { this.status = 'missing'; return Promise.resolve(this); }
+    return fetch(ASSET_MANIFEST_URL, { cache: 'no-cache' })
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(json => {
+        self.manifest = json; self.status = 'ready'; self.indexSlots();
+        return self.loadModels();
+      })
+      .catch(err => {
+        self.status = 'missing'; self.error = String(err && err.message || err);
+        console.warn('[assets] no pack installed (' + self.error + ') - using the procedural rig');
+        return self;
+      });
+  },
+
+  /* every model the manifest asks for, grouped by role */
+  indexSlots() {
+    const m = this.manifest || {};
+    this.slots = m.models || {};
+    this.loaded = []; this.missing = [];
+    for (const role in this.slots) {
+      const spec = this.slots[role];
+      if (!spec || !spec.file) continue;
+      this.missing.push(role);
+    }
+  },
+
+  loadModels() {
+    const self = this;
+    if (!THREE.GLTFLoader) { console.warn('[assets] GLTFLoader not loaded - procedural rig stays'); return Promise.resolve(this); }
+    const roles = this.missing.slice();
+    const loader = new THREE.GLTFLoader();
+    const jobs = roles.map(role => new Promise(resolve => {
+      const spec = self.slots[role];
+      loader.load(spec.file,
+        gltf => {
+          self.clips[role] = gltf;
+          const i = self.loaded.indexOf(role); if (i < 0) self.loaded.push(role);
+          const j = self.missing.indexOf(role); if (j >= 0) self.missing.splice(j, 1);
+          console.log('[assets] ' + role + ' <- ' + spec.file + ' ' + JSON.stringify(self.inspect(gltf)));
+          resolve();
+        },
+        undefined,
+        () => { console.warn('[assets] could not load ' + spec.file + ' for ' + role); resolve(); });
+    }));
+    return Promise.all(jobs).then(() => self);
+  },
+
+  /* scale, skeleton, clip and triangle facts - the same numbers tools/assetcheck.js prints */
+  inspect(gltf) {
+    const out = { height: 0, triangles: 0, bones: 0, skinned: false, clips: [] };
+    if (!gltf || !gltf.scene) return out;
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    out.height = +(box.max.y - box.min.y).toFixed(3);
+    out.width = +(box.max.x - box.min.x).toFixed(3);
+    out.depth = +(box.max.z - box.min.z).toFixed(3);
+    gltf.scene.traverse(o => {
+      if (o.isSkinnedMesh) out.skinned = true;
+      if (o.isBone) out.bones++;
+      if (o.isMesh && o.geometry) {
+        const g = o.geometry;
+        const n = g.index ? g.index.count : (g.attributes.position ? g.attributes.position.count : 0);
+        out.triangles += Math.floor(n / 3);
+      }
+    });
+    out.clips = (gltf.animations || []).map(a => a.name + ' (' + a.duration.toFixed(2) + 's)');
+    return out;
+  },
+
+  /* turn a loaded gltf into a rig we can drive from game state */
+  makeRig(gltf, opts) {
+    if (!gltf || !gltf.scene) return null;
+    const root = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(gltf.scene) : gltf.scene.clone(true);
+    return new ExternalRig(root, gltf.animations || [], opts || {});
+  },
+
+  statusLine() {
+    if (this.status === 'ready' && this.loaded.length) return 'Asset pack: ' + this.loaded.length + ' model(s)';
+    if (this.status === 'missing') return 'Asset pack: not installed (procedural rig)';
+    if (this.status === 'error') return 'Asset pack: error (' + this.error + ')';
+    if (this.status === 'loading') return 'Asset pack: loading…';
+    return 'Asset pack: procedural rig';
+  }
+};
+
+/* ---- a skinned character driven by the game's state machine ---- */
+class ExternalRig {
+  constructor(root, clips, opts) {
+    this.root = root;
+    this.opts = opts || {};
+    this.actions = {};
+    this.missingClips = [];
+    this.current = null;
+    this.currentName = '';
+    this.finished = false;
+    this.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+
+    // normalise scale: the game expects a ~1.78 m human standing on y = 0
+    const box = new THREE.Box3().setFromObject(root);
+    const h = Math.max(0.01, box.max.y - box.min.y);
+    const target = this.opts.height || 1.78;
+    const k = target / h;
+    if (Math.abs(k - 1) > 0.02) root.scale.multiplyScalar(k);
+    const box2 = new THREE.Box3().setFromObject(root);
+    root.position.y -= box2.min.y;                      // feet on the ground plane
+    this.height = target;
+
+    // the game's fighters face +x; most glTF characters face +z
+    if (this.opts.yaw !== undefined) root.rotation.y = this.opts.yaw;
+    else root.rotation.y = -Math.PI / 2;
+
+    this.mixer = new THREE.AnimationMixer(root);
+    const names = [];
+    for (let i = 0; i < clips.length; i++) names.push({ clip: clips[i], n: normName(clips[i].name) });
+    for (const state in CLIP_MAP) {
+      const want = CLIP_MAP[state].map(normName);
+      let found = null;
+      for (let w = 0; w < want.length && !found; w++) {
+        for (let i = 0; i < names.length; i++) if (names[i].n === want[w]) { found = names[i]; break; }
+      }
+      if (!found) {
+        for (let w = 0; w < want.length && !found; w++) {
+          for (let i = 0; i < names.length; i++) if (names[i].n.indexOf(want[w]) >= 0) { found = names[i]; break; }
+        }
+      }
+      if (found) {
+        const a = this.mixer.clipAction(found.clip);
+        if (ONE_SHOT[state]) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+        this.actions[state] = a;
+      } else this.missingClips.push(state);
+    }
+    // the walk cycle is the single most important loop; fall back to run if needed
+    if (!this.actions.walk && this.actions.run) this.actions.walk = this.actions.run;
+
+    this.handR = findBone(root, BONE_ALIASES.handR);
+    this.handL = findBone(root, BONE_ALIASES.handL);
+    this.hips = findBone(root, BONE_ALIASES.hips);
+    this.head = findBone(root, BONE_ALIASES.head);
+    this.trail = makeBladeTrail();
+  }
+
+  play(state, opts) {
+    const a = this.actions[state];
+    if (!a || this.currentName === state) return false;
+    const fade = (opts && opts.fade !== undefined) ? opts.fade : 0.16;
+    const prev = this.current;
+    a.reset();
+    a.enabled = true;
+    a.setEffectiveTimeScale((opts && opts.speed) || 1);
+    a.setEffectiveWeight(1);
+    a.play();
+    if (prev && prev !== a) a.crossFadeFrom(prev, fade, false);
+    this.current = a; this.currentName = state;
+    return true;
+  }
+
+  /* map the fighter's state machine onto clips, with attack flavour by move key */
+  setState(f) {
+    let state = f.state;
+    if (state === 'attack') state = (f.atk && this.actions[f.atk.key]) ? f.atk.key : 'attack';
+    if (!this.actions[state]) state = 'idle';
+    if (state === 'idle' && this.currentName === 'idle') return;
+    this.play(state);
+  }
+
+  update(dt, f, t) {
+    this.mixer.update(dt);
+    this.setState(f);
+    // follow the physics body; the character itself is only visual
+    this.root.position.x = f.x;
+    this.root.position.y = f.y;
+    this.root.position.z = 0;
+    this.root.rotation.y = (f.facing > 0 ? 0 : Math.PI) + (this.opts.yaw !== undefined ? this.opts.yaw : -Math.PI / 2);
+    if (this.opts.flip) this.root.scale.z = -Math.abs(this.root.scale.z);
+  }
+
+  dispose() {
+    if (this.mixer) this.mixer.stopAllAction();
+    if (this.root.parent) this.root.parent.remove(this.root);
+    if (this.trail && this.trail.mesh.parent) this.trail.mesh.parent.remove(this.trail.mesh);
+  }
+}
+
+/* separate ribbon so an external weapon still gets a synced trail */
+function makeBladeTrail() {
+  const TB = 16;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TB * 2 * 3), 3));
+  const idx = [];
+  for (let i = 0; i < TB - 1; i++) {
+    const a = i * 2, b = i * 2 + 1, c = i * 2 + 2, d = i * 2 + 3;
+    idx.push(a, b, c, b, d, c);
+  }
+  geo.setIndex(idx); geo.setDrawRange(0, 0);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xcfe9ff, transparent: true, opacity: 0.3,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, fog: false });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false; mesh.visible = false;
+  if (webglOK) scene.add(mesh);
+  return { mesh: mesh, geo: geo, mat: mat };
+}
+
 /* ================= Fighter 3D rig ================= */
 /* ================= 3D samurai rig ================= */
 /* ================= realistic human swordsman rig =================
@@ -1469,12 +1752,35 @@ class Fighter {
     this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.bladeVel = new THREE.Vector3(); this.bladeSpeed = 0; this.tipInit = false;
     this.rig = webglOK ? buildFighter(colors) : null;
+    this.ext = null;
     this.syncRig();
   }
   syncRig() {
+    if (this.ext) { this.ext.update(0, this); return; }
     if (!this.rig) return;
     this.rig.group.position.set(this.x, this.y, 0);
     this.rig.group.rotation.y = this.facing > 0 ? 0 : Math.PI;
+  }
+  /* a downloaded skinned character replaces the procedural body, not the physics */
+  attachExternalRig(ext) {
+    if (!ext) return false;
+    if (this.ext) this.ext.dispose();
+    this.ext = ext;
+    if (this.rig && this.rig.group) this.rig.group.visible = false;
+    if (scene && ext.root.parent !== scene) scene.add(ext.root);
+    this.syncRig();
+    return true;
+  }
+  detachExternalRig() {
+    if (this.ext) this.ext.dispose();
+    this.ext = null;
+    if (this.rig && this.rig.group) this.rig.group.visible = true;
+  }
+  /* hilt/tip in the world, from the asset weapon if there is one, else the built-in katana */
+  bladeNodes() {
+    if (this.ext && this.ext.tip && this.ext.hilt) return { hilt: this.ext.hilt, tip: this.ext.tip, root: this.ext.root };
+    if (this.rig && this.rig.sword && this.rig.swordTip) return { hilt: this.rig.sword, tip: this.rig.swordTip, root: this.rig.group };
+    return null;
   }
   reset(x, facing) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
@@ -1578,10 +1884,11 @@ class Fighter {
 
   /* the blade is the hitbox: it must actually sweep through the opponent */
   sampleBlade(dt) {
-    if (!this.rig) return false;
-    this.rig.group.updateMatrixWorld(true);
-    this.rig.sword.getWorldPosition(this.curHilt);
-    this.rig.swordTip.getWorldPosition(this.curTip);
+    const nodes = this.bladeNodes();
+    if (!nodes) return false;
+    nodes.root.updateMatrixWorld(true);
+    nodes.hilt.getWorldPosition(this.curHilt);
+    nodes.tip.getWorldPosition(this.curTip);
     if (!this.tipInit) { this.prevTip.copy(this.curTip); this.tipInit = true; }
     if (dt > 1e-4) {
       // how fast the kissaki is actually travelling, in m/s
@@ -1594,7 +1901,7 @@ class Fighter {
   }
   /* the blade is a real sweeping line: where does it meet the body, and how fast is it moving? */
   bladeContact(opp) {
-    if (!this.rig || !opp.rig) return null;
+    if (!this.bladeNodes() || !(opp.rig || opp.ext)) return null;
     const P = _sv.c;
     let best = null;
     const N = 7;
@@ -2046,6 +2353,7 @@ const Game = {
 };
 if (webglOK) {
   buildWorld(); initParticles(); initPetals(); initEmbers(); Weather.init(); refreshEnvironment();
+  bootAssets();
   Game.player = new Fighter(-2.2, 1, { skin: 0xe8b48c, kimono: 0x233149, hakama: 0x1a2233,
   obi: 0xb08d3f, hair: 0x14100e, ring: 0x22d3ee }, 'YOU');
   Game.enemy = new Fighter(2.2, -1, { skin: 0xd9a273, kimono: 0x5a1219, hakama: 0x2b1216,
@@ -2425,7 +2733,7 @@ function mixPose(a, b, q) {
 }
 /* ribbon trail that follows the blade through the cut */
 function updateTrail(f, dt) {
-  const tr = f.rig && f.rig.trail; if (!tr) return;
+  const tr = (f.ext && f.ext.trail) || (f.rig && f.rig.trail); if (!tr) return;
   for (let i = 0; i < f.trailPts.length; i++) f.trailPts[i].life -= dt;
   while (f.trailPts.length && f.trailPts[0].life <= 0) f.trailPts.shift();
   const n = f.trailPts.length;
@@ -2446,7 +2754,25 @@ function updateTrail(f, dt) {
   tr.mat.opacity = 0.1 + 0.3 * Math.min(1, n / 10);
 }
 
+/* the trail follows whichever blade is actually on screen */
+function feedBladeTrail(f, dt) {
+  const nodes = f.bladeNodes();
+  if (f.trailPts && nodes) {
+    const a = f.atk;
+    const cutting = f.state === 'attack' && a && f.stateT > a.wind * 0.8 && f.stateT < a.wind + a.cut + 0.03;
+    if (cutting) {
+      nodes.root.updateMatrixWorld(true);
+      const tp = new THREE.Vector3(), hp = new THREE.Vector3();
+      nodes.tip.getWorldPosition(tp); nodes.hilt.getWorldPosition(hp);
+      f.trailPts.push({ t: tp, h: hp, life: 0.18 });
+      if (f.trailPts.length > 16) f.trailPts.shift();
+    }
+    updateTrail(f, dt);
+  }
+}
+
 function poseFighter(f, t, dt) {
+  if (f.ext) { f.ext.update(dt, f, t); feedBladeTrail(f, dt); return; }
   if (!f.rig) return;
   const r = f.rig;
   const k = Math.min(1, dt * 16);
@@ -2730,18 +3056,7 @@ function poseFighter(f, t, dt) {
   }
 
   // blade trail ribbon: feed it while the blade is inside the cut
-  if (f.trailPts && r.swordTip) {
-    const a = f.atk;
-    const cutting = f.state === 'attack' && a && f.stateT > a.wind * 0.8 && f.stateT < a.wind + a.cut + 0.03;
-    if (cutting) {
-      r.group.updateMatrixWorld(true);
-      const tp = new THREE.Vector3(), hp = new THREE.Vector3();
-      r.swordTip.getWorldPosition(tp); r.sword.getWorldPosition(hp);
-      f.trailPts.push({ t: tp, h: hp, life: 0.18 });
-      if (f.trailPts.length > 16) f.trailPts.shift();
-    }
-    updateTrail(f, dt);
-  }
+  feedBladeTrail(f, dt);
 
   r.wound.visible = bloodOn && f.hp < 100;
 
@@ -2752,6 +3067,33 @@ function poseFighter(f, t, dt) {
       r.flashMats[i].emissive.setRGB(fl * 0.62, fl * 0.07, fl * 0.05);
     }
   }
+}
+
+/* ================= asset pack boot ================= */
+/* loads assets/manifest.json, swaps in whatever licensed models it finds, and
+   reports the result in Settings. Nothing here is required for the game to run. */
+function bootAssets() {
+  const el = document.getElementById('assetStatus');
+  const paint = () => {
+    if (!el) return;
+    el.textContent = AssetPack.statusLine();
+    el.className = 'asset-status ' + (AssetPack.status === 'ready' && AssetPack.loaded.length ? 'ok'
+      : AssetPack.status === 'loading' ? '' : 'warn');
+  };
+  paint();
+  AssetPack.load().then(() => {
+    paint();
+    const slots = AssetPack.manifest && AssetPack.manifest.models || {};
+    const rigs = AssetPack.manifest && AssetPack.manifest.rigs || {};
+    ['player', 'enemy'].forEach(who => {
+      const role = rigs[who];
+      const gltf = role && AssetPack.clips[role];
+      const f = Game[who];
+      if (!gltf || !f) return;
+      const ext = AssetPack.makeRig(gltf, { height: 1.78, yaw: (slots[role] && slots[role].yaw) });
+      if (ext && f.attachExternalRig(ext)) console.log('[assets] ' + who + ' now uses ' + role);
+    });
+  });
 }
 
 /* ================= HUD ================= */
