@@ -88,6 +88,12 @@ Verified with `node tools/sim.js` (5 simulated duels per difficulty, scripted op
   bright cutting edge, cloth weave, wood grain — all procedural, generated at load.
 - Sun + hemisphere + rim + bounce + lantern point light, sakura petals, floating embers,
   drifting dust, contact shadows under the fighters.
+- **Painted sky dome** — each arena gets its own 1024x512 equirect sky: a sunset band placed
+  above the dome horizon (where it is actually visible), a directional glow under the sun,
+  backlit cloud streaks, and at night a star field, a milky way and a moon.
+- **Layered distance** — four fogged ridgelines receding into the valley, a valley floor under
+  the dojo, soft painted cloud sheets drifting in two depth layers, and low sheets of mist
+  gliding behind the treeline. Lamps carry additive bloom cards.
 - Film grade overlay and animated grain on top of the 3D layer.
 - **Three lighting moods** — Sunset, Day and Night (picked as *Arena* on the home screen).
 - **Quality presets** (Low / Medium / High) change pixel ratio, shadow-map resolution,
@@ -120,7 +126,7 @@ stingers. Master / music / effects volumes are adjustable and persisted.
 ## Development tools
 
 ```bash
-node tools/smoke.js   # 70 automated checks: combat, AI, camera, UI, arenas, quality
+node tools/smoke.js   # 278 automated checks: combat, AI, camera, UI, arenas, quality, atmosphere
 node tools/sim.js     # AI balance: 5 scripted duels per difficulty
 node tools/probe.js   # blade reach per move vs distance (the table above)
 ```
@@ -165,6 +171,15 @@ turns glossy with standing puddles. Settings → Weather (Auto / Clear / Rain) p
 
 **Sky IBL** — a small equirect canvas painted from the arena palette is baked through PMREM into
 `scene.environment`, so armour, lacquer and wet stone reflect the arena instead of a grey void.
+
+**Atmosphere** — the dome is UV-mapped with the horizon at the middle of the canvas, so every
+gradient stop that matters has to live in the top half; the old sky put its warm bands below the
+horizon, under the ground plane, which is why sunset read as flat purple overhead. The horizon
+glow is now directional (painted as 256 vertical strips, brightest under the sun or moon) rather
+than one stripe wrapped round the whole dome, and one pass of noise over the canvas kills 8-bit
+banding. The far distance is four silhouette ridgelines left to the fog instead of eight grey
+domes, so the haze does the aerial perspective. Nothing here touches gameplay: the arena is pure
+scenery, and the fighters, physics and combat code are untouched.
 
 ## Branding
 

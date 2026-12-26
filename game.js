@@ -486,7 +486,25 @@ function setArena(key) {
     scene.userData.cloudMat.color.setHex(cc).convertSRGBToLinear();
     scene.userData.cloudMat.opacity = arena === 'night' ? 0.14 : (arena === 'day' ? 0.28 : 0.2);
   }
-  if (L && L.halo) L.halo.visible = arena !== 'day';
+  if (L && L.halo) {
+    L.halo.visible = arena !== 'day';
+    L.halo.material.color.setHex(arena === 'night' ? 0x8fa8ff : 0xf59e0b).convertSRGBToLinear();
+    L.halo.material.opacity = arena === 'night' ? 0.42 : 0.55;
+  }
+  // the same disc is the sun by day and a cratered moon at night
+  if (L && L.sunDisc) {
+    const dm = L.sunDisc.material;
+    if (arena === 'night') {
+      if (!dm.userData.moon) dm.userData.moon = moonTexture();
+      dm.map = dm.userData.moon;
+    } else if (dm.map) dm.map = null;
+    dm.needsUpdate = true;
+  }
+  if (scene.userData.mistMat) {
+    const mc = arena === 'night' ? 0x5b78b8 : (arena === 'day' ? 0xdfe8ee : 0xffc9a0);
+    scene.userData.mistMat.color.setHex(mc).convertSRGBToLinear();
+    scene.userData.mistMat.opacity = arena === 'night' ? 0.05 : (arena === 'day' ? 0.045 : 0.075);
+  }
   if (scene.userData.sunbeams) {
     scene.userData.sunbeams.visible = arena !== 'night';
     if (scene.userData.beamMat) {
@@ -504,31 +522,53 @@ let splatCtx, splatTex;
 function makeGroundTexture() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
   const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#3b3326'); grad.addColorStop(0.45, '#2f281c'); grad.addColorStop(1, '#211a12');
-  g.fillStyle = grad; g.fillRect(0, 0, 1024, 512);
-  // raked gravel rows
+  g.fillStyle = '#3a3226'; g.fillRect(0, 0, 1024, 512);
+
+  // large, wrapped mottles of damp earth and moss. Wrapping the copies keeps the
+  // 6x4 tile seamless, so the floor does not repeat as stripes across the arena.
+  const blob = (x, y, r, style) => {
+    for (let ox = -1024; ox <= 1024; ox += 1024) {
+      for (let oy = -512; oy <= 512; oy += 512) {
+        if (x + ox < -r || x + ox > 1024 + r || y + oy < -r || y + oy > 512 + r) continue;
+        const rg = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+        rg.addColorStop(0, style);
+        rg.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = rg; g.beginPath(); g.arc(x + ox, y + oy, r, 0, 7); g.fill();
+      }
+    }
+  };
+  for (let i = 0; i < 46; i++) {
+    blob(rand(0, 1024), rand(0, 512), rand(60, 190),
+      'rgba(' + Math.floor(rand(52, 78)) + ',' + Math.floor(rand(56, 74)) + ',' + Math.floor(rand(34, 50)) + ',' + rand(0.18, 0.4).toFixed(2) + ')');
+  }
+  for (let i = 0; i < 22; i++) {                       // dry, paler patches
+    blob(rand(0, 1024), rand(0, 512), rand(50, 150), 'rgba(150,132,96,' + rand(0.06, 0.16).toFixed(2) + ')');
+  }
+  // raked gravel rows: fine, low contrast, so they read as surface not as stripes
   for (let y = 0; y < 512; y += 7) {
-    g.strokeStyle = 'rgba(230,215,185,' + rand(0.02, 0.07).toFixed(3) + ')';
+    g.strokeStyle = 'rgba(230,215,185,' + rand(0.015, 0.05).toFixed(3) + ')';
     g.lineWidth = 1.4;
     g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke();
   }
-  // grit
-  for (let i = 0; i < 9000; i++) {
-    g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.2)' : 'rgba(240,225,195,0.08)';
+  // grit and small stones
+  for (let i = 0; i < 12000; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.22)' : 'rgba(244,230,200,0.09)';
     g.fillRect(rand(0, 1024), rand(0, 512), rand(1, 3), rand(1, 3));
   }
-  // moss / grass at the edges
-  for (let i = 0; i < 1400; i++) {
-    const edge = Math.random() < 0.5;
-    const y = edge ? rand(0, 70) : rand(440, 512);
-    g.fillStyle = 'rgba(' + Math.floor(rand(55, 95)) + ',' + Math.floor(rand(95, 140)) + ',' + Math.floor(rand(45, 70)) + ',' + rand(0.25, 0.6).toFixed(2) + ')';
-    g.fillRect(rand(0, 1024), y, rand(1, 3), rand(3, 9));
+  for (let i = 0; i < 320; i++) {
+    const v = Math.floor(rand(96, 168));
+    g.fillStyle = 'rgba(' + v + ',' + Math.floor(v * 0.94) + ',' + Math.floor(v * 0.82) + ',' + rand(0.2, 0.5).toFixed(2) + ')';
+    g.beginPath(); g.ellipse(rand(0, 1024), rand(0, 512), rand(1.5, 4.5), rand(1.2, 3.4), rand(0, 3), 0, 7); g.fill();
   }
-  // scattered fallen leaves
-  for (let i = 0; i < 260; i++) {
-    g.fillStyle = 'rgba(' + Math.floor(rand(180, 240)) + ',' + Math.floor(rand(90, 150)) + ',' + Math.floor(rand(110, 160)) + ',' + rand(0.3, 0.75).toFixed(2) + ')';
-    g.beginPath(); g.ellipse(rand(0, 1024), rand(0, 512), rand(1.5, 4), rand(1, 2.4), rand(0, 3), 0, 7); g.fill();
+  // sparse moss tufts (scattered, never as full-width bands — those tiled visibly)
+  for (let i = 0; i < 420; i++) {
+    g.fillStyle = 'rgba(' + Math.floor(rand(55, 92)) + ',' + Math.floor(rand(92, 136)) + ',' + Math.floor(rand(44, 68)) + ',' + rand(0.18, 0.45).toFixed(2) + ')';
+    g.fillRect(rand(0, 1024), rand(0, 512), rand(1, 3), rand(3, 8));
+  }
+  // a few fallen petals, kept sparse so they do not repeat as confetti
+  for (let i = 0; i < 90; i++) {
+    g.fillStyle = 'rgba(' + Math.floor(rand(200, 245)) + ',' + Math.floor(rand(120, 165)) + ',' + Math.floor(rand(135, 175)) + ',' + rand(0.2, 0.5).toFixed(2) + ')';
+    g.beginPath(); g.ellipse(rand(0, 1024), rand(0, 512), rand(1.4, 3.4), rand(1, 2), rand(0, 3), 0, 7); g.fill();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.encoding = THREE.sRGBEncoding;
@@ -584,33 +624,165 @@ function makeBumpTexture(kind, repeatX, repeatY) {
   t.repeat.set(repeatX || 2, repeatY || 2);
   return t;
 }
-function makeSkyTexture() {
-  const c = document.createElement('canvas'); c.width = 8; c.height = 512;
-  const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.00, '#070515');
-  grad.addColorStop(0.22, '#191036');
-  grad.addColorStop(0.42, '#3d1c4e');
-  grad.addColorStop(0.58, '#7a2a45');
-  grad.addColorStop(0.70, '#a8391f');
-  grad.addColorStop(0.80, '#d9661d');
-  grad.addColorStop(0.90, '#f2a83a');
-  grad.addColorStop(1.00, '#ffe6b8');
-  g.fillStyle = grad; g.fillRect(0, 0, 8, 512);
-  // faint stars in the high sky
-  for (let i = 0; i < 90; i++) {
-    g.fillStyle = 'rgba(255,255,255,' + rand(0.1, 0.55).toFixed(2) + ')';
-    g.fillRect(rand(0, 8), rand(2, 130), 1, 1);
+/* ================= SKY =================
+   SphereGeometry maps uv.y = 1 to the zenith and 0 to the nadir, so the horizon
+   sits exactly halfway down the canvas: everything the player can see is the top
+   half. The old gradient painted its warm bands at 0.58-1.0, i.e. under the
+   ground plane, which is why the sunset arena read as flat purple overhead.
+   Colours now live where they are actually visible, the sun/moon bloom is baked
+   in at the right azimuth (u 0.72 = the direction the camera faces), and one
+   pass of noise kills the 8-bit banding across a 120 m dome. */
+/* a directional haze band sitting on the horizon: hottest under the sun or moon,
+   fading away to either side. A single bright gradient stop reads as a neon
+   laser line wrapped around the whole dome, which is what this replaces. */
+function paintHorizonBand(g, W, hz, rgb, peak, base, spread, az) {
+  for (let x = 0; x < W; x += 4) {
+    let d = Math.abs(x - az) / W;
+    if (d > 0.5) d = 1 - d;                                  // shortest way round
+    const dir = Math.pow(Math.cos(d * Math.PI), 1.3);         // 1 at the sun, 0 opposite
+    const a = base + (peak - base) * Math.max(0, dir);
+    if (a <= 0.004) continue;
+    const top = hz - spread, bot = hz + spread * 0.5;
+    const gr = g.createLinearGradient(0, top, 0, bot);
+    gr.addColorStop(0, 'rgba(' + rgb + ',0)');
+    gr.addColorStop(0.72, 'rgba(' + rgb + ',' + (a * 0.42).toFixed(3) + ')');
+    gr.addColorStop(1, 'rgba(' + rgb + ',' + a.toFixed(3) + ')');
+    g.fillStyle = gr;
+    g.fillRect(x, top, 4, bot - top);
   }
-  // warm horizon haze
-  const hz = g.createLinearGradient(0, 360, 0, 512);
-  hz.addColorStop(0, 'rgba(255,205,150,0)');
-  hz.addColorStop(1, 'rgba(255,216,166,0.5)');
-  g.fillStyle = hz; g.fillRect(0, 360, 8, 152);
+}
+
+function skyTexture(kind) {
+  const W = 1024, H = 512;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const hz = H * 0.5;                       // horizon line
+  const ux = W * 0.72;                      // azimuth of the sun / moon
+  const grad = g.createLinearGradient(0, 0, 0, H);
+
+  if (kind === 'night') {
+    grad.addColorStop(0.00, '#010208');
+    grad.addColorStop(0.18, '#040817');
+    grad.addColorStop(0.32, '#070d20');
+    grad.addColorStop(0.42, '#0c1730');
+    grad.addColorStop(0.47, '#132342');
+    grad.addColorStop(0.50, '#182b4a');
+    grad.addColorStop(0.55, '#0c1424');
+    grad.addColorStop(1.00, '#04060c');
+  } else if (kind === 'day') {
+    grad.addColorStop(0.00, '#1c5aa3');
+    grad.addColorStop(0.20, '#2f78c2');
+    grad.addColorStop(0.34, '#5d9bda');
+    grad.addColorStop(0.44, '#8fbce4');
+    grad.addColorStop(0.475, '#b2d2ea');
+    grad.addColorStop(0.50, '#bcd8ec');
+    grad.addColorStop(0.55, '#8aa7ba');
+    grad.addColorStop(0.70, '#556d7c');
+    grad.addColorStop(1.00, '#2b3944');
+  } else {
+    grad.addColorStop(0.00, '#080513');
+    grad.addColorStop(0.14, '#180d30');
+    grad.addColorStop(0.26, '#33143f');
+    grad.addColorStop(0.36, '#5c1e3d');
+    grad.addColorStop(0.43, '#8d2f33');
+    grad.addColorStop(0.465, '#bf5629');
+    grad.addColorStop(0.487, '#e07f30');
+    grad.addColorStop(0.50, '#ef9a4c');
+    grad.addColorStop(0.53, '#c96a30');
+    grad.addColorStop(0.62, '#5e2618');
+    grad.addColorStop(1.00, '#120a08');
+  }
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+
+  if (kind === 'night') {
+    // stars thin out towards the horizon haze
+    for (let i = 0; i < 1300; i++) {
+      const y = Math.pow(Math.random(), 1.3) * hz * 0.93;
+      const fade = 1 - (y / hz) * 0.72;
+      g.fillStyle = 'rgba(226,238,255,' + (rand(0.18, 1) * fade).toFixed(2) + ')';
+      const r = Math.random() < 0.05 ? rand(1.1, 1.9) : rand(0.4, 0.85);
+      g.beginPath(); g.arc(rand(0, W), y, r, 0, 7); g.fill();
+    }
+    // milky way: one soft band (a rotated gradient) seeded with fine dust stars,
+    // rather than a pile of hard ellipses
+    g.save();
+    g.translate(W * 0.34, hz * 0.46); g.rotate(-0.62);
+    const band = g.createLinearGradient(0, -130, 0, 130);
+    band.addColorStop(0.00, 'rgba(150,175,235,0)');
+    band.addColorStop(0.42, 'rgba(166,190,240,0.05)');
+    band.addColorStop(0.50, 'rgba(188,208,248,0.1)');
+    band.addColorStop(0.58, 'rgba(166,190,240,0.05)');
+    band.addColorStop(1.00, 'rgba(150,175,235,0)');
+    g.fillStyle = band; g.fillRect(-W * 0.6, -130, W * 1.2, 260);
+    for (let i = 0; i < 260; i++) {
+      const bx = rand(-W * 0.58, W * 0.58);
+      const by = (Math.random() - 0.5) * (Math.random() - 0.5) * 420;   // denser at the core
+      g.fillStyle = 'rgba(226,236,255,' + rand(0.15, 0.6).toFixed(2) + ')';
+      g.beginPath(); g.arc(bx, by, rand(0.3, 0.9), 0, 7); g.fill();
+    }
+    g.restore();
+    paintHorizonBand(g, W, hz, '122,152,208', 0.2, 0.05, 30, ux);
+    // moon halo, where the moon disc actually hangs (9.5 deg above the horizon)
+    const mg = g.createRadialGradient(ux, hz - 26, 3, ux, hz - 26, W * 0.2);
+    mg.addColorStop(0.00, 'rgba(240,246,255,0.92)');
+    mg.addColorStop(0.05, 'rgba(206,224,255,0.5)');
+    mg.addColorStop(0.26, 'rgba(150,180,240,0.14)');
+    mg.addColorStop(1.00, 'rgba(110,140,220,0)');
+    g.fillStyle = mg; g.fillRect(0, 0, W, H);
+  } else if (kind === 'day') {
+    // soft fair-weather cloud banks, denser towards the top of the dome
+    for (let i = 0; i < 96; i++) {
+      const y = hz - Math.pow(Math.random(), 0.8) * hz * 0.9;
+      const x = rand(-40, W + 40);
+      const r = rand(26, 104);
+      const rg = g.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, 'rgba(255,255,255,' + rand(0.08, 0.18).toFixed(2) + ')');
+      rg.addColorStop(0.6, 'rgba(255,255,255,' + rand(0.02, 0.07).toFixed(2) + ')');
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = rg;
+      g.beginPath(); g.ellipse(x, y, r, r * rand(0.14, 0.26), 0, 0, 7); g.fill();
+    }
+    paintHorizonBand(g, W, hz, '255,255,247', 0.34, 0.1, 26, ux);
+  } else {
+    // backlit cloud streaks: warmer the closer they sit to the sun
+    for (let i = 0; i < 52; i++) {
+      const y = hz - rand(24, hz * 0.94);
+      const t = clamp(1 - Math.abs(y - (hz - 34)) / (hz * 0.85), 0, 1);
+      const warm = Math.random() < 0.55;
+      g.fillStyle = warm
+        ? 'rgba(255,' + Math.floor(128 + t * 94) + ',' + Math.floor(74 + t * 62) + ',' + rand(0.05, 0.17).toFixed(2) + ')'
+        : 'rgba(' + Math.floor(118 + t * 92) + ',' + Math.floor(76 + t * 52) + ',' + Math.floor(112 + t * 58) + ',' + rand(0.05, 0.14).toFixed(2) + ')';
+      g.beginPath(); g.ellipse(rand(-40, W + 40), y, rand(60, 240), rand(3, 9), 0, 0, 7); g.fill();
+    }
+    paintHorizonBand(g, W, hz, '255,198,124', 0.7, 0.1, 48, ux);
+    // the low sun: hot core, wide bloom climbing the sky
+    const bloom = g.createRadialGradient(ux, hz - 26, 2, ux, hz - 26, W * 0.3);
+    bloom.addColorStop(0.00, 'rgba(255,247,224,1)');
+    bloom.addColorStop(0.08, 'rgba(255,214,150,0.8)');
+    bloom.addColorStop(0.22, 'rgba(255,150,74,0.34)');
+    bloom.addColorStop(0.5, 'rgba(214,84,52,0.12)');
+    bloom.addColorStop(1.00, 'rgba(180,60,40,0)');
+    g.fillStyle = bloom; g.fillRect(0, 0, W, H);
+  }
+
+  // one pass of fine noise: an 8-bit ramp across a 120 m dome bands badly.
+  // Wrapped, because a stubbed canvas (tests) may not implement pixel access.
+  try {
+    const img = g.getImageData(0, 0, W, H), px = img.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const n = (Math.random() - 0.5) * 5;
+      px[i] += n; px[i + 1] += n; px[i + 2] += n;
+    }
+    g.putImageData(img, 0, 0);
+  } catch (e) { /* no pixel access: the gradient still stands, just banded */ }
+
   const tex = new THREE.CanvasTexture(c);
   tex.encoding = THREE.sRGBEncoding;
   return tex;
 }
+
+function makeSkyTexture() { return skyTexture('sunset'); }
+
 /* Hex colours are authored in sRGB, but the renderer lights in linear space.
    Without this conversion every surface comes out pale and washed. */
 function linearizeColors(root) {
@@ -634,34 +806,96 @@ function dotTexture() {
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
-function daySkyTexture() {
-  const c = document.createElement('canvas'); c.width = 8; c.height = 512;
+/* soft cumulus sprite: overlapping feathered lobes, so a cloud plane reads as
+   vapour instead of a squashed sphere */
+function cloudTexture() {
+  const S = 256;
+  const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#2f6fc4'); grad.addColorStop(0.55, '#6fa8e0'); grad.addColorStop(1, '#dcecf5');
-  g.fillStyle = grad; g.fillRect(0, 0, 8, 512);
-  const t = new THREE.CanvasTexture(c);
-  t.encoding = THREE.sRGBEncoding;
-  return t;
-}
-function nightSkyTexture() {
-  const c = document.createElement('canvas'); c.width = 32; c.height = 512;
-  const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.00, '#02050c');
-  grad.addColorStop(0.32, '#071126');
-  grad.addColorStop(0.66, '#0d1b36');
-  grad.addColorStop(0.88, '#172a4d');
-  grad.addColorStop(1.00, '#22385e');
-  g.fillStyle = grad; g.fillRect(0, 0, 32, 512);
-  for (let i = 0; i < 160; i++) {
-    g.fillStyle = 'rgba(220,235,255,' + rand(0.2, 0.85).toFixed(2) + ')';
-    const sz = Math.random() < 0.15 ? 2 : 1;
-    g.fillRect(rand(0, 32), rand(2, 270), sz, sz);
+  for (let i = 0; i < 30; i++) {
+    const x = 128 + rand(-78, 78), y = 134 + rand(-34, 30), r = rand(26, 62);
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, 'rgba(255,255,255,' + rand(0.1, 0.24).toFixed(2) + ')');
+    rg.addColorStop(0.55, 'rgba(255,255,255,' + rand(0.03, 0.1).toFixed(2) + ')');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg;
+    g.beginPath(); g.ellipse(x, y, r, r * rand(0.4, 0.68), 0, 0, 7); g.fill();
   }
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
   return t;
+}
+/* a long, soft band with eroded ends — one sheet of valley mist */
+function mistTexture() {
+  const W = 256, H = 64;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const v = g.createLinearGradient(0, 0, 0, H);
+  v.addColorStop(0, 'rgba(255,255,255,0)');
+  v.addColorStop(0.5, 'rgba(255,255,255,0.6)');
+  v.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = v; g.fillRect(0, 0, W, H);
+  const h = g.createLinearGradient(0, 0, W, 0);
+  h.addColorStop(0, 'rgba(0,0,0,1)'); h.addColorStop(0.26, 'rgba(0,0,0,0)');
+  h.addColorStop(0.74, 'rgba(0,0,0,0)'); h.addColorStop(1, 'rgba(0,0,0,1)');
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = h; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'source-over';
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+/* a cratered moon disc, swapped onto the sun mesh at night */
+function moonTexture() {
+  const S = 256;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  const disc = g.createRadialGradient(128, 128, 12, 128, 128, 124);
+  disc.addColorStop(0, 'rgba(255,255,255,1)');
+  disc.addColorStop(0.84, 'rgba(246,249,255,1)');
+  disc.addColorStop(0.97, 'rgba(226,236,255,0.55)');
+  disc.addColorStop(1, 'rgba(220,232,255,0)');
+  g.fillStyle = disc; g.beginPath(); g.arc(128, 128, 124, 0, 7); g.fill();
+  for (let i = 0; i < 30; i++) {                    // maria + craters
+    const a = rand(0, Math.PI * 2), rr = Math.sqrt(Math.random()) * 104;
+    g.fillStyle = 'rgba(150,166,196,' + rand(0.05, 0.19).toFixed(2) + ')';
+    g.beginPath(); g.ellipse(128 + Math.cos(a) * rr, 128 + Math.sin(a) * rr, rand(6, 26), rand(5, 20), rand(0, 3), 0, 7); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+/* A ridgeline as a filled silhouette. Layered at increasing distance and left
+   to the fog, it gives the valley real aerial perspective; the old domes read
+   as a row of grey hills no matter how far back they were pushed. */
+function ridgeGeometry(width, height, seed) {
+  const N = 46;
+  const shape = new THREE.Shape();
+  shape.moveTo(-width / 2, -26);
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const h = height * (0.34
+      + 0.30 * Math.sin(t * 7.3 + seed)
+      + 0.22 * Math.sin(t * 13.7 + seed * 2.1)
+      + 0.14 * Math.sin(t * 27.1 + seed * 3.7));
+    shape.lineTo(-width / 2 + t * width, Math.max(0.6, h));
+  }
+  shape.lineTo(width / 2, -26);
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape);
+}
+
+function daySkyTexture() { return skyTexture('day'); }
+function nightSkyTexture() { return skyTexture('night'); }
+/* a soft additive card behind a light source: reads as bloom without a post pass */
+let glowTex = null;
+function glowSprite(size, color, opacity) {
+  if (!glowTex) glowTex = dotTexture();
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
+    new THREE.MeshBasicMaterial({ map: glowTex, color, transparent: true, opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  m.renderOrder = 3;
+  return m;
 }
 function mat(color, rough, metal) { return new THREE.MeshStandardMaterial({ color, roughness: rough == null ? 0.85 : rough, metalness: metal || 0 }); }
 
@@ -815,7 +1049,7 @@ function buildWorld() {
   const barkM = new THREE.MeshStandardMaterial({ map: woodTexture(), bumpMap: woodBump, bumpScale: 0.05, color: 0x5b4034, roughness: 0.95 });
 
   /* ================= sky ================= */
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(120, 32, 20),
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(120, 48, 32),
     new THREE.MeshBasicMaterial({ map: makeSkyTexture(), side: THREE.BackSide, fog: false }));
   scene.add(sky);
 
@@ -827,17 +1061,25 @@ function buildWorld() {
       depthWrite: false, fog: false }));
   halo.position.set(15, 13, -79); scene.add(halo);
 
-  // long evening clouds (drifting & recolored per arena)
-  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffd3a8, transparent: true, opacity: 0.2, fog: false });
+  // long evening clouds: soft painted sheets in two depth layers, so they read
+  // as vapour drifting behind the treeline rather than as flattened spheres
+  const cloudMat = new THREE.MeshBasicMaterial({
+    map: cloudTexture(), color: 0xffd3a8, transparent: true, opacity: 0.2,
+    depthWrite: false, fog: false, side: THREE.DoubleSide
+  });
   const clouds = [];
-  for (let i = 0; i < 10; i++) {
-    const cl = new THREE.Mesh(new THREE.SphereGeometry(rand(3, 7), 12, 8), cloudMat);
-    cl.scale.set(rand(1.8, 3.4), rand(0.09, 0.18), 1);
-    cl.position.set(rand(-70, 70), rand(9, 21), rand(-84, -46));
-    cl.userData.drift = rand(0.25, 0.65);
-    scene.add(cl);
-    clouds.push(cl);
-  }
+  [[-70, 1.0, 0.55], [-96, 1.7, 0.32]].forEach(([cz, sizeK, driftK]) => {
+    for (let i = 0; i < 8; i++) {
+      const cl = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), cloudMat);
+      const w = rand(34, 62) * sizeK;
+      cl.scale.set(w, w * rand(0.14, 0.24), 1);
+      cl.position.set(rand(-95, 95), rand(11, 24) + (sizeK > 1 ? 7 : 0), cz + rand(-7, 7));
+      cl.userData.drift = rand(0.35, 0.95) * driftK;
+      cl.renderOrder = -1;
+      scene.add(cl);
+      clouds.push(cl);
+    }
+  });
   scene.userData.cloudMat = cloudMat;
   scene.userData.clouds = clouds;
 
@@ -882,7 +1124,8 @@ function buildWorld() {
     color: 0xffd7a0, map: beamTex, transparent: true, opacity: 0.14,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false
   });
-  [[-3.8, 5.2, -10.5, 2.8], [0.4, 5.6, -11.2, 3.4], [4.2, 5.0, -10.2, 2.6]].forEach(([bx, by, bz, w]) => {
+  [[-6.2, 5.4, -12.4, 1.5], [-3.8, 5.2, -10.5, 2.8], [0.4, 5.6, -11.2, 3.4],
+   [2.6, 5.4, -12.8, 1.8], [4.2, 5.0, -10.2, 2.6]].forEach(([bx, by, bz, w]) => {
     const beam = new THREE.Mesh(new THREE.PlaneGeometry(w, 12.5), beamMat);
     beam.position.set(bx, by, bz);
     beam.rotation.z = -0.36;
@@ -938,12 +1181,34 @@ function buildWorld() {
       const lx = x + (x < 0 ? 0.62 : -0.62);
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.34, 10), paper);
       lamp.position.set(lx, 2.78, z); scene.add(lamp);
+      const bloomCard = glowSprite(1.7, 0xffb066, 0.5);
+      bloomCard.position.set(lx, 2.78, z + 0.05); scene.add(bloomCard);
       const glow = new THREE.PointLight(0xffb066, 1.5, 9, 2);
       glow.position.set(lx, 2.7, z); scene.add(glow);
       if (i === 0) scene.userData.lights.lantern = glow;
       else scene.userData.lights.lanternR = glow;
     });
   })();
+
+  /* ================= valley mist ================= */
+  // wide, additive sheets drifting low behind the treeline: the cheap trick that
+  // makes a lit scene feel like it has air in it
+  const mistMat = new THREE.MeshBasicMaterial({
+    map: mistTexture(), color: 0xffc9a0, transparent: true, opacity: 0.075,
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide
+  });
+  const mists = [];
+  for (let i = 0; i < 5; i++) {
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(130, rand(9, 17)), mistMat);
+    sheet.position.set(rand(-45, 45), rand(0.5, 2.6), -24 - i * 9 + rand(-3, 3));
+    sheet.rotation.x = -0.05;
+    sheet.userData.drift = rand(0.3, 0.9);
+    sheet.renderOrder = 2;
+    scene.add(sheet);
+    mists.push(sheet);
+  }
+  scene.userData.mists = mists;
+  scene.userData.mistMat = mistMat;
 
   /* ================= ground ================= */
   const groundTex = makeGroundTexture();
@@ -959,10 +1224,37 @@ function buildWorld() {
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   scene.userData.ground = ground;
 
+  // a second, un-tiled pass of broad dirt/moss blotches to break the 6x4 repeat
+  const patchCanvas = document.createElement('canvas');
+  patchCanvas.width = 512; patchCanvas.height = 384;
+  const pg = patchCanvas.getContext('2d');
+  pg.clearRect(0, 0, 512, 384);          // transparent base: only the blotches show
+  for (let i = 0; i < 200; i++) {
+    const r = rand(18, 96);
+    const x = rand(-40, 552), y = rand(-40, 424);
+    const moss = Math.random() < 0.34;
+    const rg = pg.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, (moss ? 'rgba(74,92,58,' : 'rgba(58,46,38,') + rand(0.12, 0.3).toFixed(2) + ')');
+    rg.addColorStop(0.6, (moss ? 'rgba(74,92,58,' : 'rgba(58,46,38,') + rand(0.04, 0.12).toFixed(2) + ')');
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    pg.fillStyle = rg; pg.beginPath(); pg.arc(x, y, r, 0, 7); pg.fill();
+  }
+  const patchTex = new THREE.CanvasTexture(patchCanvas);
+  patchTex.encoding = THREE.sRGBEncoding;
+  const patches = new THREE.Mesh(new THREE.PlaneGeometry(80, 60),
+    new THREE.MeshBasicMaterial({ map: patchTex, transparent: true, opacity: 1,
+      depthWrite: false, fog: true }));
+  patches.rotation.x = -Math.PI / 2;
+  patches.position.y = 0.002;
+  patches.renderOrder = 0;
+  scene.add(patches);
+
   // Single un-tiled packed-earth dohyo fighting ring (decoupled from tiled gravel)
   const dohyo = new THREE.Mesh(new THREE.PlaneGeometry(14, 7),
     new THREE.MeshStandardMaterial({ map: dohyoRingTexture(), transparent: true, depthWrite: false, roughness: 0.96 }));
-  dohyo.rotation.x = -Math.PI / 2; dohyo.position.y = 0.004; dohyo.receiveShadow = true; scene.add(dohyo);
+  dohyo.rotation.x = -Math.PI / 2; dohyo.position.y = 0.004; dohyo.receiveShadow = true;
+  dohyo.renderOrder = 1;                  // above the ground blotches, below the blood
+  scene.add(dohyo);
 
   // Blood splatter layer (dynamic canvas texture, world x in [-14,14], z in [-4,4])
   // Lit standard material with low roughness so wet blood darkens at night and catches specular sheen
@@ -972,7 +1264,9 @@ function buildWorld() {
   splatTex.encoding = THREE.sRGBEncoding;
   const splat = new THREE.Mesh(new THREE.PlaneGeometry(28, 8),
     new THREE.MeshStandardMaterial({ map: splatTex, transparent: true, depthWrite: false, roughness: 0.22, metalness: 0.12 }));
-  splat.rotation.x = -Math.PI / 2; splat.position.y = 0.012; splat.receiveShadow = true; scene.add(splat);
+  splat.rotation.x = -Math.PI / 2; splat.position.y = 0.012; splat.receiveShadow = true;
+  splat.renderOrder = 2;
+  scene.add(splat);
 
   /* ================= distant landscape ================= */
   // Mt. Fuji with snow cap
@@ -981,15 +1275,27 @@ function buildWorld() {
   fujiBody.position.y = 8.5; fuji.add(fujiBody);
   const fujiSnow = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 4.4, 4.6, 44, 1), mat(0xeef3fa, 0.95));
   fujiSnow.position.y = 14.9; fuji.add(fujiSnow);
-  fuji.position.set(-24, 0, -88); scene.add(fuji);
+  fuji.position.set(-36, 0, -70); fuji.scale.setScalar(1.55); scene.add(fuji);
 
-  // layered hazy hills for depth
-  for (let i = 0; i < 8; i++) {
-    const hill = new THREE.Mesh(new THREE.SphereGeometry(rand(16, 30), 16, 10), mat(0x5d4a72, 1));
-    hill.scale.y = rand(0.22, 0.42);
-    hill.position.set(rand(-80, 80), -3, rand(-76, -52));
-    scene.add(hill);
-  }
+  // layered hazy ridges for depth: four silhouettes, each further back and
+  // lighter, so the fog does the aerial perspective instead of hiding everything
+  [
+    { z: -58, w: 300, h: 20, c: 0x39324e, s: 1.7 },
+    { z: -72, w: 340, h: 27, c: 0x49416a, s: 3.1 },
+    { z: -88, w: 380, h: 34, c: 0x5b5379, s: 5.4 },
+    { z: -106, w: 420, h: 42, c: 0x6d6688, s: 7.9 }
+  ].forEach(r => {
+    const ridge = new THREE.Mesh(ridgeGeometry(r.w, r.h, r.s),
+      new THREE.MeshBasicMaterial({ color: r.c, fog: true }));
+    ridge.position.set(0, 0, r.z);
+    scene.add(ridge);
+  });
+  // the valley floor, tucked under the dojo ground so nothing floats over a void
+  const valley = new THREE.Mesh(new THREE.PlaneGeometry(460, 280),
+    new THREE.MeshBasicMaterial({ color: 0x241f2c, fog: true }));
+  valley.rotation.x = -Math.PI / 2;
+  valley.position.set(0, -0.05, -130);   // just under the dojo ground, so nothing floats
+  scene.add(valley);
 
   /* ---- five-storey pagoda ---- */
   (function pagoda(px, pz, s) {
@@ -1147,6 +1453,8 @@ function buildWorld() {
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), stoneM);
     knob.position.y = 2.1; g.add(knob);
     const pl = new THREE.PointLight(0xffa54d, 0.45, 8, 2); pl.position.y = 1.53; g.add(pl);
+    const bloom = glowSprite(1.15, 0xffa54d, 0.42);
+    bloom.position.y = 1.53; g.add(bloom);
     scene.add(g);
   }
   toro(-6.8, -3.6, 1); toro(6.8, -3.6, 1);
@@ -1387,7 +1695,7 @@ function makeContactShadow() {
       depthWrite: false, color: 0x000000 }));
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.012;
-  mesh.renderOrder = 1;
+  mesh.renderOrder = 3;
   if (webglOK) scene.add(mesh);
   return mesh;
 }
@@ -5541,7 +5849,16 @@ function loop(now) {
     for (let i = 0; i < scene.userData.clouds.length; i++) {
       const cl = scene.userData.clouds[i];
       cl.position.x += (cl.userData.drift || 0.4) * breeze * dt;
-      if (cl.position.x > 82) cl.position.x = -82;
+      if (cl.position.x > 95) cl.position.x = -95;
+    }
+    // the valley mist creeps along with the cloud shadow, only much slower
+    const mists = scene.userData.mists;
+    if (mists) {
+      for (let i = 0; i < mists.length; i++) {
+        const mi = mists[i];
+        mi.position.x += (mi.userData.drift || 0.5) * breeze * 0.35 * dt;
+        if (mi.position.x > 66) mi.position.x = -66;
+      }
     }
   }
 

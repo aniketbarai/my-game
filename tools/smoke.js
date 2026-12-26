@@ -1917,4 +1917,84 @@ T.Game.ai.update = aiStep;
     /@keyframes btnSheen/.test(css) && /prefers-reduced-motion:reduce\)\{\s*\.btn-home::after\{animation:none/.test(css));
 }
 
+/* ---------------- 24. atmosphere / background pass ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+
+  check('the sky paints its warm band just above the dome horizon',
+    /function skyTexture\(kind\)/.test(src) &&
+    /const hz = H \* 0\.5;/.test(src) &&
+    /addColorStop\(0\.487, '#e07f30'\)/.test(src) &&
+    /function paintHorizonBand\(g, W, hz, rgb, peak, base, spread, az\)/.test(src) &&
+    /paintHorizonBand\(g, W, hz, '255,198,124', 0\.7, 0\.1, 48, ux\)/.test(src));
+
+  check('the horizon glow is directional, not a stripe wrapped round the dome',
+    /let d = Math\.abs\(x - az\) \/ W;/.test(src) && /const dir = Math\.pow\(Math\.cos\(d \* Math\.PI\), 1\.3\)/.test(src));
+
+  check('the ground texture tiles without banding',
+    /const blob = \(x, y, r, style\) =>/.test(src) &&
+    /for \(let ox = -1024; ox <= 1024; ox \+= 1024\)/.test(src) &&
+    !/moss \/ grass at the edges/.test(src));
+
+  check('the night sky gets a star field, a milky way and a moon',
+    /for \(let i = 0; i < 1300; i\+\+\)/.test(src) &&
+    /function moonTexture\(\)/.test(src) &&
+    /dm\.map = dm\.userData\.moon/.test(src));
+
+  check('sky gradients are dithered so they do not band',
+    /getImageData\(0, 0, W, H\)/.test(src) && /putImageData\(img, 0, 0\)/.test(src));
+
+  const ridgeCount = (() => {
+    let n = 0;
+    T.scene.traverse(o => { if (o.isMesh && o.geometry && o.geometry.type === 'ShapeGeometry') n++; });
+    return n;
+  })();
+  check('the distance is layered as fogged ridgelines', ridgeCount >= 4, 'ridges=' + ridgeCount);
+
+  let valley = false;
+  T.scene.traverse(o => { if (o.isMesh && o.geometry && o.geometry.parameters &&
+    o.geometry.parameters.width === 460 && o.geometry.parameters.height === 280) valley = true; });
+  check('a valley floor fills the gap beyond the dojo ground', valley);
+
+  const mists = T.scene.userData.mists || [];
+  check('drifts of valley mist hang low behind the treeline',
+    mists.length >= 4 && mists[0].material.blending === THREE.AdditiveBlending &&
+    mists.every(m => m.position.y < 3 && m.position.z < -18),
+    'sheets=' + mists.length);
+
+  check('the mist is recoloured with the arena', (() => {
+    T.setArena('night');
+    const nightHex = T.scene.userData.mistMat.color.getHex();
+    T.setArena('sunset');
+    const sunsetHex = T.scene.userData.mistMat.color.getHex();
+    return nightHex !== sunsetHex;
+  })());
+
+  const clouds = T.scene.userData.clouds || [];
+  check('clouds are soft painted sheets, not squashed spheres',
+    clouds.length >= 8 && !!clouds[0].material.map &&
+    clouds[0].geometry.type === 'PlaneGeometry' &&
+    clouds.every(c => c.geometry.type === 'PlaneGeometry'),
+    'clouds=' + clouds.length);
+
+  check('the sun disc becomes a cratered moon at night', (() => {
+    T.setArena('night');
+    const hasMoon = !!T.scene.userData.lights.sunDisc.material.map;
+    T.setArena('sunset');
+    const cleared = !T.scene.userData.lights.sunDisc.material.map;
+    return hasMoon && cleared;
+  })());
+
+  let glowCards = 0;
+  T.scene.traverse(o => {
+    if (o.isMesh && o.material && o.material.blending === THREE.AdditiveBlending &&
+      o.material.depthWrite === false && o.geometry.type === 'PlaneGeometry') glowCards++;
+  });
+  check('lamps carry a soft additive bloom card', glowCards >= 4, 'cards=' + glowCards);
+
+  check('the ground repeat is broken by an un-tiled blotch pass',
+    /a second, un-tiled pass of broad dirt\/moss blotches/.test(src) &&
+    /pg\.clearRect\(0, 0, 512, 384\)/.test(src));
+}
+
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
