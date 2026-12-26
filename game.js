@@ -810,7 +810,7 @@ function loop(now) {
 
   // Camera follow + shake
   const midX = (Game.player.x + Game.enemy.x) / 2;
-  let cx = midX * 0.7, cy = 2.5, cz = 9;
+  let cx = midX * 0.7, cy = 2.6, cz = camera.userData.dist || 9;
   if (Game.shakeMag > 0.002) {
     cx += rand(-Game.shakeMag, Game.shakeMag); cy += rand(-Game.shakeMag, Game.shakeMag) * 0.6;
     Game.shakeMag *= Math.pow(0.001, dt);
