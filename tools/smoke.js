@@ -71,7 +71,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -314,6 +314,79 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   for (let i = 0; i < 20; i++) { frame(1); e.attackCd = 999; if (p.rig.trail.mesh.visible) trailOn = true;
     maxDraw = Math.max(maxDraw, p.rig.trail.geo.drawRange.count); }
   check('blade leaves a sweeping trail ribbon', trailOn && maxDraw > 0, 'maxIndexCount=' + maxDraw);
+}
+
+/* ---------------- 3d. motion quality ---------------- */
+{
+  const p = T.Game.player, e = T.Game.enemy;
+  T.Game.mode = 'fight'; T.Game.fighting = true; T.Game.ai.dummy = true;
+  p.reset(-6, 1); e.reset(8, -1); p.stamina = 100;
+
+  // --- foot planting: the stance foot must hold its ground position ---
+  T.keys['d'] = true;
+  const R = new THREE.Vector3();
+  let prev = null, slip = 0, contacts = 0, body = 0;
+  for (let i = 0; i < 150; i++) {
+    frame(1);
+    p.rig.footR.getWorldPosition(R);
+    if (prev && i > 2) {
+      if (R.y < 0.08) { slip += Math.abs(R.x - prev.x); contacts++; }
+      body += Math.abs(p.vx) / 60;
+    }
+    prev = R.clone();
+  }
+  T.keys['d'] = false;
+  const slipPerFrame = contacts ? slip / contacts : 1;
+  const bodyPerFrame = body / 150;
+  const slipRatio = slipPerFrame / bodyPerFrame;
+  check('walking plants the feet (no sliding)', contacts > 20 && slipRatio < 0.2,
+    'footSlip=' + (slipRatio * 100).toFixed(0) + '% of stride over ' + contacts + ' contact frames');
+
+  // --- stride rate is driven by ground speed, not wall-clock time ---
+  p.reset(-6, 1); p.stamina = 100;
+  T.keys['d'] = true; frame(2);
+  let advanced = 0, speedSum = 0;
+  for (let i = 0; i < 40; i++) {
+    const before = p.gaitPhase;
+    frame(1);
+    advanced += (p.gaitPhase - before + Math.PI * 2) % (Math.PI * 2);
+    speedSum += Math.abs(p.vx) / 60;
+  }
+  T.keys['d'] = false;
+  const vAvg = speedSum / (40 / 60);
+  const predict = Math.PI * vAvg / (2 * T.GAIT.AX) * (40 / 60);
+  check('stride rate matches ground speed', Math.abs(advanced - predict) < predict * 0.15,
+    'phase=' + advanced.toFixed(2) + ' predicted=' + predict.toFixed(2) + ' at ' + vAvg.toFixed(2) + 'm/s');
+
+  // --- stance phase sweeps the foot backwards at a constant rate ---
+  const samples = [];
+  for (let u = 0.02; u <= 0.46; u += 0.04) samples.push(Math.sin(T.legAtPhase(u).rz));
+  let maxDev = 0;
+  for (let i = 1; i < samples.length - 1; i++) {
+    const second = Math.abs(samples[i + 1] - 2 * samples[i] + samples[i - 1]);
+    maxDev = Math.max(maxDev, second);
+  }
+  const drop = samples[0] - samples[samples.length - 1];
+  check('stance foot sweeps at a constant rate (no micro-slide)',
+    drop > 0.5 && maxDev < 0.02, 'drop=' + drop.toFixed(2) + ' curvature=' + maxDev.toFixed(4));
+
+  // --- canvas: draw and victory states exist and finish ---
+  p.reset(-2, 1); e.reset(2, -1);
+  check('fighter can draw the katana', p.startDraw() && p.state === 'draw');
+  frame(70);
+  check('the draw ends back in guard', p.state === 'idle', 'state=' + p.state);
+  p.startVictory();
+  const victoryState = p.state;
+  frame(20);
+  check('victory pose plays and the fighter is not attackable while posing',
+    victoryState === 'victory' && !p.canAct(), 'state=' + p.state);
+
+  // --- eyes track the opponent ---
+  p.reset(-1.2, 1); e.reset(1.2, -1);
+  p.state = 'idle'; frame(30);
+  const eyeOff = Math.abs(p.rig.eyes[0].position.x - p.rig.eyes[0].userData.home.x);
+  check('eyes track the opponent', eyeOff > 0.0008, 'iris offset=' + eyeOff.toFixed(4));
+  T.Game.ai.dummy = false;
 }
 
 /* ---------------- 3c. enemy AI ---------------- */

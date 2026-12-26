@@ -105,6 +105,14 @@ const Sound = {
     else this.noise(0.055, 0.055, rand(700, 1100), 1.3);
   },
   armor() { this.noise(0.07, 0.05, 2400, 2.2); },
+  // saya (scabbard) mouth: the blade slides out, then rings free
+  draw() {
+    this.noise(0.30, 0.16, 2600, 1.6);
+    this.tone(1500, 0.22, 'sine', 0.06, 3400);
+    this.timer(0.26, () => this.tone(4200, 0.30, 'sine', 0.10, 2900));
+  },
+  sheathe() { this.noise(0.26, 0.12, 1800, 2.2); this.tone(900, 0.16, 'triangle', 0.07, 520); },
+  timer(delay, fn) { if (this.ctx) setTimeout(fn, delay * 1000); },
 
   /* --- mix --- */
   volumes: { master: 0.9, sfx: 0.9, music: 0.5 },
@@ -1019,7 +1027,9 @@ function buildFighter(colors) {
     const white = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 12, 10), eyeWhite);
     white.scale.set(0.85, 1, 1); white.position.set(0.079, 0.086, z); head.add(white);
     const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 10, 8), eyeDark);
-    iris.position.set(0.09, 0.086, z); head.add(iris);
+    iris.position.set(0.09, 0.086, z); iris.userData.home = { x: 0.09, y: 0.086, z: z }; head.add(iris);
+    if (!rig.eyes) rig.eyes = [];
+    rig.eyes.push(iris);
     // eyebrow
     const eb = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.012, 0.045), hair);
     eb.position.set(0.088, 0.107, z); eb.rotation.x = z > 0 ? 0.12 : -0.12; head.add(eb);
@@ -1147,10 +1157,11 @@ function buildFighter(colors) {
     toe.position.set(0.165, -0.42, 0); knee.add(toe);
     const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.088), obi);
     strap.position.set(0.1, -0.392, 0); knee.add(strap);
-    return { hip, knee };
+    return { hip, knee, foot, toe };
   }
   const legR = leg(1), legL = leg(-1);
   rig.legR = legR.hip; rig.kneeR = legR.knee; rig.legL = legL.hip; rig.kneeL = legL.knee;
+  rig.footR = legR.foot; rig.footL = legL.foot; rig.toeR = legR.toe; rig.toeL = legL.toe;
 
   /* ---------------- blade arc (whoosh) ---------------- */
   const arc = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.92, 30, 1, -0.85, 1.7),
@@ -1240,6 +1251,8 @@ class Fighter {
     this.atk = null; this.comboStep = 0; this.buffer = null; this.bufferT = 0;
     this.staggerT = 0; this.dodgeT = 0; this.invulnT = 0;
     this.counterT = 0; this.exhaustT = 0; this.stepPhase = 0;
+    this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0;
+    this.drawT = 0; this.eyeYaw = 0; this.eyePitch = 0;
     this.prevTip = new THREE.Vector3(); this.curTip = new THREE.Vector3();
     this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.rig = webglOK ? buildFighter(colors) : null;
@@ -1258,6 +1271,7 @@ class Fighter {
     this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0;
     this.landT = 0; this.flashT = 0; this.atk = null; this.comboStep = 0; this.buffer = null; this.bufferT = 0;
     this.staggerT = 0; this.dodgeT = 0; this.invulnT = 0; this.counterT = 0; this.exhaustT = 0;
+    this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0; this.drawT = 0;
     this.trailPts.length = 0;
     if (this.rig) { this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
     this.syncRig();
@@ -1266,6 +1280,7 @@ class Fighter {
     return !this.dead && this.staggerT <= 0 && this.exhaustT <= 0 &&
       (this.state === 'idle' || this.state === 'walk' || this.state === 'jump' || this.state === 'block');
   }
+  isBusy() { return this.state === 'draw' || this.state === 'victory' || this.state === 'ko'; }
   /* queue an attack; a second press during a swing chains the next cut */
   queueAttack(kind) {
     this.buffer = kind || 'light';
@@ -1311,6 +1326,20 @@ class Fighter {
     return true;
   }
   /* backstep with a short invulnerability window */
+  /* draw the katana from the saya — used for the round intro and the finisher */
+  startDraw() {
+    if (this.dead) return false;
+    this.state = 'draw'; this.stateT = 0; this.drawT = 0.9;
+    this.blocking = false; this.vx = 0;
+    Sound.draw();
+    return true;
+  }
+  /* sheathe after a victory */
+  startVictory() {
+    if (this.dead) return false;
+    this.state = 'victory'; this.stateT = 0; this.blocking = false; this.vx = 0;
+    return true;
+  }
   startDodge() {
     if (!this.canAct() || this.dashCd > 0 || this.stamina < 18 || !this.onGround) return false;
     this.stamina -= 18; this.dashCd = 0.55;
@@ -1443,7 +1472,12 @@ class Fighter {
     if (this.stamina <= 0.5 && this.exhaustT <= 0 && this.state !== 'attack') {
       this.exhaustT = 0.85; this.blocking = false; Sound.exhaust();
     }
-    if (this.canAct() && this.state !== 'block') this.facing = opp.x >= this.x ? 1 : -1;
+    if (this.canAct() && this.state !== 'block') {
+      const want = opp.x >= this.x ? 1 : -1;
+      if (want !== this.facing) this.turnT = 0.22;          // a real turn costs a beat
+      this.facing = want;
+    }
+    this.turnT = Math.max(0, this.turnT - dt);
 
     // a queued press fires as soon as the fighter can act again
     if (this.buffer) {
@@ -1495,6 +1529,12 @@ class Fighter {
       case 'dodge':
         if (this.stateT > 0.34) { this.state = 'idle'; this.vx *= 0.3; }
         break;
+      case 'draw':
+        if (this.stateT > 0.9) { this.state = 'idle'; this.stateT = 0; }
+        break;
+      case 'victory':
+        if (this.stateT > 2.2) { this.state = 'idle'; this.stateT = 0; }
+        break;
       case 'ko': this.koRot = clamp(this.koRot + dt * 4.4, 0, Math.PI / 2 - 0.08); break;
     }
 
@@ -1519,7 +1559,27 @@ class Fighter {
     }
     this.x += this.vx * dt;
     this.x = clamp(this.x, -8.5, 8.5);
-    if (this.state === 'walk') this.walkT += dt * 9;
+    // ---- gait ----
+    // The stride phase advances with the distance actually covered, and the leg
+    // swing amplitude is fixed. That combination is what keeps the planted foot
+    // stationary on the ground instead of skating: at 3.4 m/s the phase rate is
+    // v / (legLength * amplitude) rad/s, so one step always covers one step.
+    if (this.state === 'walk') {
+      const speed = Math.abs(this.vx);
+      if (speed > 0.05) {
+        // one stride (2 * AX metres per step) per phase cycle keeps feet planted
+        const omega = (Math.PI * speed) / (2 * GAIT.AX);
+        this.gaitPhase = (this.gaitPhase + omega * dt) % (Math.PI * 2);
+        this.walkT = this.gaitPhase;
+        if (Math.random() < dt * 2.2) Sound.footstep();
+      } else {
+        // settle to a neutral stance when standing still
+        const u = (this.gaitPhase / (Math.PI * 2)) % 1;
+        const nearest = u < 0.5 ? 0 : Math.PI * 2;
+        this.gaitPhase += (nearest - this.gaitPhase) * Math.min(1, dt * 9);
+      }
+      this.stepPhase = this.gaitPhase;
+    }
     if (this.state === 'hit' || this.state === 'ko' || this.state === 'block' ||
         this.state === 'stagger' || this.state === 'dodge') this.vx -= this.vx * Math.min(1, 8 * dt);
     if (Math.abs(this.vx) < 0.05 && this.state !== 'walk' && this.state !== 'attack') this.vx = 0;
@@ -1984,6 +2044,28 @@ try { syncSettingsUI(); } catch (e) { console.warn('settings ui', e); }
    Rotations: z swings a limb in the cut plane (+ = forward), x swings it
    sideways, y twists. Values are eased between key poses each frame so the
    motion carries weight instead of snapping. */
+/* ================= gait =================
+   A walking figure plants one foot and lets the ground move past it. A sine
+   swing cannot do that (the foot is only still at one instant), so the stride
+   uses a linear stance: the planted foot travels backwards at exactly ground
+   speed, and the swing phase snaps it forward with the knee lifted. */
+const GAIT = { L: 0.875, AX: 0.5 };     // hip->sole length, half stride
+function legAtPhase(u) {
+  const L = GAIT.L, Ax = GAIT.AX;
+  let x, knee;
+  if (u < 0.5) {                        // stance: constant velocity under the body
+    const p = u / 0.5;
+    x = Ax * (1 - 2 * p);
+    knee = -0.12 - 0.09 * Math.sin(Math.PI * p);
+  } else {                              // swing: knee lifts, foot returns forward
+    const p = (u - 0.5) / 0.5;
+    const e = p * p * (3 - 2 * p);
+    x = Ax * (-1 + 2 * e);
+    knee = -0.12 - 1.05 * Math.sin(Math.PI * p);
+  }
+  return { rz: Math.asin(clamp(x / L, -0.95, 0.95)), knee };
+}
+
 /* swing pose tables: every move is neutral -> wind-up -> cut -> neutral.
    Only the channels that differ from the neutral guard are listed. */
 const SWING_NEUTRAL = {
@@ -2110,20 +2192,21 @@ function poseFighter(f, t, dt) {
 
   /* ---------- states ---------- */
   if (f.state === 'walk') {
-    const s = Math.sin(f.walkT), c = Math.cos(f.walkT);
+    /* stride from the gait model — the planted foot holds its ground contact */
+    const u = ((f.gaitPhase || 0) / (Math.PI * 2)) % 1;
+    const R = legAtPhase(u), Lg = legAtPhase((u + 0.5) % 1);
     const speedK = clamp(Math.abs(f.vx) / 3.4, 0, 1);
-    legRz = 0.42 * s * speedK;
-    legLz = -0.42 * s * speedK;
-    kneeRz = -0.18 - Math.max(0, -s) * 0.85 * speedK;
-    kneeLz = -0.15 - Math.max(0, s) * 0.85 * speedK;
-    hipY = 0.95 - Math.abs(c) * 0.024 * speedK;
-    hipTwist = s * 0.1 * speedK;
-    torY = s * 0.09 * speedK;
-    torX = 0.05 + speedK * 0.05;
-    shRz = 1.02 - s * 0.16 * speedK;
-    shLz = 0.66 + s * 0.26 * speedK;
+    const swing = Math.sin(u * Math.PI * 2);
+    legRz = R.rz; kneeRz = R.knee;
+    legLz = Lg.rz; kneeLz = Lg.knee;
+    hipY = 0.95 - 0.03 * Math.abs(Math.cos(u * Math.PI * 2));   // pelvis dips twice per cycle
+    hipTwist = swing * 0.1;
+    torY = swing * 0.1;
+    torX = 0.06 + speedK * 0.06;                                // lean into the run
+    shRz = 1.02 - swing * 0.16;
+    shLz = 0.66 + swing * 0.28;
     headX = -0.02;
-    skirtX = -s * 0.05 * speedK;
+    skirtX = -swing * 0.06;
   } else if (f.state === 'jump') {
     legRz = 0.5; legLz = -0.3; kneeRz = -0.95; kneeLz = -0.55;
     shRz = 1.25; shLz = 0.45; elLz = 1.1;
@@ -2175,6 +2258,38 @@ function poseFighter(f, t, dt) {
     legRz = lerp(0.1, -0.22, q); legLz = lerp(-0.08, 0.18, q);
     kneeRz = lerp(-0.16, -0.3, q);
     hipY = lerp(0.95, 0.91, q);
+  } else if (f.state === 'draw') {
+    /* iaido: the right hand crosses to the saya, then sweeps the blade free */
+    const t0 = f.stateT;
+    if (t0 < 0.42) {
+      const q = easeOut(seg(t0, 0, 0.42));
+      shRz = lerp(1.02, -0.35, q); shRx = lerp(0.06, 0.95, q); elRz = lerp(0.55, 1.35, q);
+      shLz = lerp(0.66, 0.5, q); elLz = lerp(0.95, 1.2, q);
+      torY = lerp(0, 0.4, q); torX = lerp(0.03, 0.1, q);
+      hipTwist = lerp(0, 0.12, q); hipY = lerp(0.95, 0.9, q);
+      legRz = lerp(0.1, 0.26, q); legLz = lerp(-0.08, -0.22, q);
+      headX = 0.08; headY = 0.1;
+      wristZ = lerp(0, -0.3, q);
+    } else {
+      const q = easeIn(seg(t0, 0.42, 0.9));
+      shRz = lerp(-0.35, 1.02, q); shRx = lerp(0.95, 0.06, q); elRz = lerp(1.35, 0.55, q);
+      shLz = lerp(0.5, 0.66, q); elLz = lerp(1.2, 0.95, q);
+      torY = lerp(0.4, 0, q); torX = lerp(0.1, 0.03, q);
+      hipTwist = lerp(0.12, 0, q); hipY = lerp(0.9, 0.95, q);
+      legRz = lerp(0.26, 0.1, q); legLz = lerp(-0.22, -0.08, q);
+      headX = lerp(0.08, 0, q);
+      wristZ = lerp(-0.3, 0, q);
+      arc = Math.sin(Math.PI * q) * 0.5; arcRot = lerp(-0.4, 1.1, q);
+    }
+  } else if (f.state === 'victory') {
+    /* sheathe, then stand tall with the blade returned to the saya */
+    const q = easeOut(seg(f.stateT, 0, 0.7));
+    shRz = lerp(1.02, 0.28, q); shRx = lerp(0.06, 0.42, q); elRz = lerp(0.55, 0.75, q);
+    shLz = lerp(0.66, 0.22, q); elLz = lerp(0.95, 0.5, q);
+    torX = lerp(0.03, -0.06, q); torY = lerp(0, 0.16, q); torZ = lerp(0, -0.03, q);
+    hipY = lerp(0.95, 0.97, q); hipTwist = lerp(0, -0.08, q);
+    headX = lerp(0, -0.08, q); headY = lerp(0, 0.1, q);
+    legRz = lerp(0.1, 0.16, q); legLz = lerp(-0.08, -0.16, q);
   } else if (f.state === 'stagger') {
     // guard broken / parried: arms fly open, heels catch the weight
     const q = easeOut(seg(f.stateT, 0, 0.1));
@@ -2221,11 +2336,32 @@ function poseFighter(f, t, dt) {
     kneeRz -= 0.4 * Math.sin(Math.PI * l);
     kneeLz -= 0.4 * Math.sin(Math.PI * l);
   }
+  // turning costs a beat: the hips lead, the shoulders follow
+  if (f.turnT > 0) {
+    const q = f.turnT / 0.22;
+    hipTwist += (f.facing > 0 ? 1 : -1) * 0.22 * q * (1 - q) * 4;
+    hipY -= 0.03 * Math.sin(Math.PI * q);
+    torZ += 0.1 * Math.sin(Math.PI * q);
+  }
+
   // keep the face on the opponent
   if (opp && !f.dead) {
     const d = clamp((opp.x - f.x) * f.facing, -2, 2);
     headY += clamp(d * 0.12, -0.25, 0.25);
     headX += clamp((1.0 - opp.y) * 0.12 * f.facing, -0.12, 0.12);
+  }
+
+  /* ---------- eyes ---------- */
+  if (r.eyes && !f.dead) {
+    const eyeTarget = opp ? clamp((opp.x - f.x) * f.facing * 0.6, -1, 1) : 0;
+    const eyeVert = opp ? clamp((1.15 - opp.y) * 0.4, -0.6, 0.6) : 0;
+    f.eyeYaw += (eyeTarget - f.eyeYaw) * Math.min(1, dt * 6);
+    f.eyePitch += (eyeVert - f.eyePitch) * Math.min(1, dt * 6);
+    for (let i = 0; i < r.eyes.length; i++) {
+      const e = r.eyes[i], home = e.userData.home;
+      e.position.x = lerp(e.position.x, home.x + f.eyeYaw * 0.006, Math.min(1, dt * 12));
+      e.position.y = lerp(e.position.y, home.y + f.eyePitch * 0.005, Math.min(1, dt * 12));
+    }
   }
 
   /* ---------- drive the skeleton ---------- */
@@ -2273,12 +2409,16 @@ function poseFighter(f, t, dt) {
     r.elL.rotation.z = lerp(r.elL.rotation.z, elLz, k);
   }
 
-  r.legR.rotation.z = lerp(r.legR.rotation.z, legRz, k);
-  r.legL.rotation.z = lerp(r.legL.rotation.z, legLz, k);
+  // Legs follow the stride exactly while walking. Blending the gait would smear
+  // the stance sweep and put the foot back on a skateboard, so it is applied
+  // directly; every other state keeps the smooth blend.
+  const kLeg = f.state === 'walk' ? 1 : kAtk;
+  r.legR.rotation.z = lerp(r.legR.rotation.z, legRz, kLeg);
+  r.legL.rotation.z = lerp(r.legL.rotation.z, legLz, kLeg);
   r.legR.rotation.x = lerp(r.legR.rotation.x, legRx, k);
   r.legL.rotation.x = lerp(r.legL.rotation.x, legLx, k);
-  r.kneeR.rotation.z = lerp(r.kneeR.rotation.z, kneeRz, k);
-  r.kneeL.rotation.z = lerp(r.kneeL.rotation.z, kneeLz, k);
+  r.kneeR.rotation.z = lerp(r.kneeR.rotation.z, kneeRz, kLeg);
+  r.kneeL.rotation.z = lerp(r.kneeL.rotation.z, kneeLz, kLeg);
 
   r.skirt.rotation.x = lerp(r.skirt.rotation.x, skirtX, Math.min(1, dt * 9));
   r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
