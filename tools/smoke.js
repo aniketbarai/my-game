@@ -1424,8 +1424,47 @@ T.Game.ai.update = aiStep;
   const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
   const pCount = T.Crowd.people.filter(p => p.side === 'player').length;
   const eCount = T.Crowd.people.filter(p => p.side === 'enemy').length;
-  check('two-sided background crowd built for both fighters', pCount === 9 && eCount === 9,
-    'player=' + pCount + ' enemy=' + eCount);
+  check('two-sided background crowd built for both fighters',
+    pCount === 15 && eCount === 15, 'player=' + pCount + ' enemy=' + eCount);
+
+  check('the crowd stands three rows deep, staggered and lifted',
+    (() => {
+      const lifts = new Set(T.Crowd.people.map(p => +(p.baseY - T.Physics.sampleGround(p.group.position.x, p.group.position.z).y).toFixed(2)));
+      const phases = new Set(T.Crowd.people.map(p => p.phase.toFixed(3)));
+      return lifts.size >= 3 && phases.size === T.Crowd.people.length;
+    })());
+
+  check('spectators have cloth, obi, heads and arms to animate',
+    (() => {
+      const p = T.Crowd.people[0];
+      return !!(p.group && p.torso && p.armL && p.armR) &&
+        p.torso.children.length >= 3 && p.group.children.length >= 3;
+    })());
+
+  check('some spectators wave paper fans and one child stands in each front row',
+    T.Crowd.people.filter(p => p.fan).length >= 8 &&
+    T.Crowd.people.filter(p => p.child).length === 2,
+    'fans=' + T.Crowd.people.filter(p => p.fan).length +
+    ' kids=' + T.Crowd.people.filter(p => p.child).length);
+
+  check('the stands carry a rope barrier, stepped planks and lantern light',
+    /rope barrier in front of the front row/.test(src) &&
+    /stepped platforms under the back two rows/.test(src) &&
+    /a lantern on a pole over each stand/.test(src) &&
+    /function fanTexture\(\)/.test(src));
+
+  check('the crowd shares materials and casts no shadows',
+    /const robeMats = \{/.test(src) &&
+    !/castShadow/.test(src.slice(src.indexOf('Background Crowd'), src.indexOf('cheer(side, amount) {'))) &&
+    (() => {
+      let casters = 0;
+      const groups = new Set(T.Crowd.people.map(p => p.group));
+      T.scene.traverse(o => {
+        if (!o.isMesh || !o.castShadow) return;
+        let n = o; while (n) { if (groups.has(n)) { casters++; return; } n = n.parent; }
+      });
+      return casters === 0;
+    })());
   check('player supporters clap when player leads; enemy supporters clap when opponent leads', (() => {
     const savedMode = T.Game.mode;
     T.Game.mode = 'fight';
@@ -1915,6 +1954,86 @@ T.Game.ai.update = aiStep;
 
   check('the start button sheen respects reduced motion',
     /@keyframes btnSheen/.test(css) && /prefers-reduced-motion:reduce\)\{\s*\.btn-home::after\{animation:none/.test(css));
+}
+
+/* ---------------- 24. atmosphere / background pass ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+
+  check('the sky paints its warm band just above the dome horizon',
+    /function skyTexture\(kind\)/.test(src) &&
+    /const hz = H \* 0\.5;/.test(src) &&
+    /addColorStop\(0\.487, '#e07f30'\)/.test(src) &&
+    /function paintHorizonBand\(g, W, hz, rgb, peak, base, spread, az\)/.test(src) &&
+    /paintHorizonBand\(g, W, hz, '255,198,124', 0\.7, 0\.1, 48, ux\)/.test(src));
+
+  check('the horizon glow is directional, not a stripe wrapped round the dome',
+    /let d = Math\.abs\(x - az\) \/ W;/.test(src) && /const dir = Math\.pow\(Math\.cos\(d \* Math\.PI\), 1\.3\)/.test(src));
+
+  check('the ground texture tiles without banding',
+    /const blob = \(x, y, r, style\) =>/.test(src) &&
+    /for \(let ox = -1024; ox <= 1024; ox \+= 1024\)/.test(src) &&
+    !/moss \/ grass at the edges/.test(src));
+
+  check('the night sky gets a star field, a milky way and a moon',
+    /for \(let i = 0; i < 1300; i\+\+\)/.test(src) &&
+    /function moonTexture\(\)/.test(src) &&
+    /dm\.map = dm\.userData\.moon/.test(src));
+
+  check('sky gradients are dithered so they do not band',
+    /getImageData\(0, 0, W, H\)/.test(src) && /putImageData\(img, 0, 0\)/.test(src));
+
+  const ridgeCount = (() => {
+    let n = 0;
+    T.scene.traverse(o => { if (o.isMesh && o.geometry && o.geometry.type === 'ShapeGeometry') n++; });
+    return n;
+  })();
+  check('the distance is layered as fogged ridgelines', ridgeCount >= 4, 'ridges=' + ridgeCount);
+
+  let valley = false;
+  T.scene.traverse(o => { if (o.isMesh && o.geometry && o.geometry.parameters &&
+    o.geometry.parameters.width === 460 && o.geometry.parameters.height === 280) valley = true; });
+  check('a valley floor fills the gap beyond the dojo ground', valley);
+
+  const mists = T.scene.userData.mists || [];
+  check('drifts of valley mist hang low behind the treeline',
+    mists.length >= 4 && mists[0].material.blending === THREE.AdditiveBlending &&
+    mists.every(m => m.position.y < 3 && m.position.z < -18),
+    'sheets=' + mists.length);
+
+  check('the mist is recoloured with the arena', (() => {
+    T.setArena('night');
+    const nightHex = T.scene.userData.mistMat.color.getHex();
+    T.setArena('sunset');
+    const sunsetHex = T.scene.userData.mistMat.color.getHex();
+    return nightHex !== sunsetHex;
+  })());
+
+  const clouds = T.scene.userData.clouds || [];
+  check('clouds are soft painted sheets, not squashed spheres',
+    clouds.length >= 8 && !!clouds[0].material.map &&
+    clouds[0].geometry.type === 'PlaneGeometry' &&
+    clouds.every(c => c.geometry.type === 'PlaneGeometry'),
+    'clouds=' + clouds.length);
+
+  check('the sun disc becomes a cratered moon at night', (() => {
+    T.setArena('night');
+    const hasMoon = !!T.scene.userData.lights.sunDisc.material.map;
+    T.setArena('sunset');
+    const cleared = !T.scene.userData.lights.sunDisc.material.map;
+    return hasMoon && cleared;
+  })());
+
+  let glowCards = 0;
+  T.scene.traverse(o => {
+    if (o.isMesh && o.material && o.material.blending === THREE.AdditiveBlending &&
+      o.material.depthWrite === false && o.geometry.type === 'PlaneGeometry') glowCards++;
+  });
+  check('lamps carry a soft additive bloom card', glowCards >= 4, 'cards=' + glowCards);
+
+  check('the ground repeat is broken by an un-tiled blotch pass',
+    /a second, un-tiled pass of broad dirt\/moss blotches/.test(src) &&
+    /pg\.clearRect\(0, 0, 512, 384\)/.test(src));
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
