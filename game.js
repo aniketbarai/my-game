@@ -3,6 +3,17 @@
    procedural 3D samurai rigs. No build step. Vercel-ready static site. */
 'use strict';
 
+/* Storage that can never throw: localStorage is blocked inside sandboxed
+   iframes and private mode, and an uncaught throw here used to stop the
+   whole script before the 3D render loop was ever scheduled (empty arena). */
+const store = {
+  get(key, dflt) {
+    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : dflt; }
+    catch (e) { return dflt; }
+  },
+  set(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+};
+
 /* ================= Renderer / Scene ================= */
 const canvas = document.getElementById('game');
 let renderer, scene, camera, webglOK = true;
@@ -23,13 +34,24 @@ if (webglOK) {
   camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 200);
   camera.position.set(0, 2.5, 9);
 }
+function frameCamera() {
+  // Keep both fighters visible at any aspect ratio (portrait phones pull back / widen FOV)
+  const aspect = camera.aspect || 16 / 9;
+  camera.fov = aspect < 1 ? 68 : 50;
+  const halfW = 4.6; // meters of arena width to keep on screen
+  const dist = clamp(halfW / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect), 6.8, 21);
+  camera.userData.dist = dist;
+  camera.updateProjectionMatrix();
+}
 function resizeRenderer() {
   if (!webglOK) return;
-  const w = canvas.clientWidth || 960, h = canvas.clientHeight || 540;
+  const w = canvas.clientWidth || window.innerWidth || 960, h = canvas.clientHeight || window.innerHeight || 540;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
+  camera.aspect = w / h;
+  frameCamera();
 }
 window.addEventListener('resize', resizeRenderer);
+window.addEventListener('load', resizeRenderer);
 
 /* ================= Audio (synthesized) ================= */
 const Sound = {
@@ -125,8 +147,10 @@ function buildWorld() {
     cl.scale.y = 0.28; cl.position.set(rand(-30, 30), rand(11, 17), rand(-40, -25)); scene.add(cl);
   }
   // Lights
-  scene.add(new THREE.HemisphereLight(0x9a86c8, 0x3a2a1a, 0.55));
-  scene.add(new THREE.AmbientLight(0xffffff, 0.12));
+  scene.add(new THREE.HemisphereLight(0xbfb0e8, 0x4a3826, 0.85));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.22));
+  const fill = new THREE.DirectionalLight(0xbfd4ff, 0.45); // front fill so fighters pop
+  fill.position.set(0, 4, 12); scene.add(fill);
   const sunLight = new THREE.DirectionalLight(0xffd9a0, 1.15);
   sunLight.position.set(9, 13, 7); sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
@@ -290,11 +314,17 @@ function updatePetals(t, dt) {
 /* ================= Fighter 3D rig ================= */
 function buildFighter(colors) {
   const group = new THREE.Group();          // world position + facing
+  group.scale.setScalar(1.3);               // big, clearly visible fighters
   const fall = new THREE.Group();           // KO fall rotation
   group.add(fall); scene.add(group);
+  // Team ring under the fighter (instantly visible)
+  const ring = new THREE.Mesh(new THREE.CircleGeometry(0.55, 24),
+    new THREE.MeshBasicMaterial({ color: colors.main, transparent: true, opacity: 0.45, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; group.add(ring);
   const rig = { group, fall };
   const skin = mat(colors.skin, 0.55), cloth = mat(colors.cloth, 0.9),
         accent = mat(colors.main, 0.45, 0.25), dark = mat(0x1f2937, 0.9);
+  accent.emissive = new THREE.Color(colors.main); accent.emissiveIntensity = 0.3; // glowing trim
 
   const hips = new THREE.Group(); hips.position.y = 0.92; fall.add(hips); rig.hips = hips;
   const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.25, 0.36, 10, 1, true), cloth);
@@ -570,8 +600,8 @@ const Game = {
 };
 if (webglOK) {
   buildWorld(); initParticles(); initPetals();
-  Game.player = new Fighter(-2.2, 1, { main: 0x22d3ee, skin: 0xfcd9b8, cloth: 0x155e75 }, 'YOU');
-  Game.enemy = new Fighter(2.2, -1, { main: 0xf43f5e, skin: 0xe8b98a, cloth: 0x881337 }, 'RONIN');
+  Game.player = new Fighter(-2.2, 1, { main: 0x22d3ee, skin: 0xfcd9b8, cloth: 0x0891b2 }, 'YOU');
+  Game.enemy = new Fighter(2.2, -1, { main: 0xf43f5e, skin: 0xe8b98a, cloth: 0xbe123c }, 'RONIN');
   Game.ai = new AI(Game.enemy, 'normal');
   resizeRenderer();
 }
@@ -663,8 +693,8 @@ function endRound(winner) {
 function endMatch() {
   Game.mode = 'over';
   const won = Game.pWins >= 2;
-  const rec = JSON.parse(localStorage.getItem('bladeDuel') || '{"w":0,"l":0}');
-  if (won) rec.w++; else rec.l++; localStorage.setItem('bladeDuel', JSON.stringify(rec));
+  const rec = store.get('bladeDuel', { w: 0, l: 0 });
+  if (won) rec.w++; else rec.l++; store.set('bladeDuel', rec);
   $('goBadge').textContent = 'MATCH RESULT';
   $('goTitle').innerHTML = won ? 'VICTORY' : 'DEFEAT';
   $('goTitle').style.color = won ? '#22d3ee' : '#f43f5e';
@@ -678,6 +708,7 @@ function endMatch() {
 function togglePause() {
   if (Game.mode !== 'fight' && !paused) return;
   paused = !paused; $('paused').classList.toggle('hidden', !paused);
+  const b = $('btnPause'); if (b) b.textContent = paused ? '▶' : '⏸';
 }
 
 /* ================= UI wiring ================= */
@@ -690,6 +721,7 @@ $('btnRematch').addEventListener('click', startMatch);
 $('btnMenu').addEventListener('click', () => { Sound.click(); over.classList.add('hidden'); hud.classList.add('hidden'); menu.classList.remove('hidden'); Game.mode = 'menu'; Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1); });
 $('btnHelp').addEventListener('click', () => { Sound.ensure(); Sound.click(); help.classList.remove('hidden'); });
 $('btnCloseHelp').addEventListener('click', () => { Sound.click(); help.classList.add('hidden'); });
+$('btnPause').addEventListener('click', () => { Sound.ensure(); togglePause(); });
 $('btnSound').addEventListener('click', () => {
   Sound.muted = !Sound.muted; $('btnSound').textContent = Sound.muted ? '🔇' : '🔊';
   if (!Sound.muted) { Sound.ensure(); Sound.click(); }
@@ -699,10 +731,11 @@ $('btnBlood').addEventListener('click', () => {
   if (!bloodOn) vignette.style.opacity = 0;
   Sound.ensure(); Sound.click();
 });
-(function showStats() {
-  const rec = JSON.parse(localStorage.getItem('bladeDuel') || '{"w":0,"l":0}');
-  if (rec.w + rec.l > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
-})();
+function showStats() {
+  const rec = store.get('bladeDuel', { w: 0, l: 0 });
+  if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
+}
+try { showStats(); } catch (e) { console.warn('stats unavailable', e); }
 
 /* ================= Pose / animation ================= */
 function poseFighter(f, t, dt) {
@@ -771,10 +804,11 @@ function updateHUD() {
 
 /* ================= Main loop ================= */
 let last = performance.now();
+let camDist = 9; // smoothed camera distance (auto-fit)
 function loop(now) {
   requestAnimationFrame(loop);
   if (!webglOK) return;
-  let dt = Math.min(0.033, (now - last) / 1000); last = now;
+  let dt = Math.min(0.033, Math.max(0, (now - last) / 1000)); last = now; // never negative/huge
   if (paused) { renderer.render(scene, camera); return; }
   Game.time += dt;
   if (Game.hitstopT > 0) { Game.hitstopT -= dt; renderer.render(scene, camera); return; }
@@ -810,15 +844,52 @@ function loop(now) {
 
   // Camera follow + shake
   const midX = (Game.player.x + Game.enemy.x) / 2;
-  let cx = midX * 0.7, cy = 2.6, cz = camera.userData.dist || 9;
+  // Auto-fit: distance is derived from how far apart the fighters are, so both
+  // are always inside the frame no matter the window aspect ratio.
+  const spread = Math.abs(Game.player.x - Game.enemy.x) / 2 + 1.6;
+  const needed = clamp(spread / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect || 16 / 9)), 6.8, 21);
+  camDist += (needed - camDist) * Math.min(1, dt * 4); // smooth dolly, no snapping
+  let cx = midX * 0.9, cy = 2.6, cz = camDist;
   if (Game.shakeMag > 0.002) {
     cx += rand(-Game.shakeMag, Game.shakeMag); cy += rand(-Game.shakeMag, Game.shakeMag) * 0.6;
     Game.shakeMag *= Math.pow(0.001, dt);
   }
   camera.position.set(cx, cy, cz);
-  camera.lookAt(midX * 0.85, 1.0, 0);
+  camera.lookAt(midX * 0.9, 1.0, 0);
 
   renderer.render(scene, camera);
+  framesRendered++;
   updateHUD();
 }
-if (webglOK) requestAnimationFrame(loop);
+/* ---- Boot: nothing may prevent the render loop from starting ---- */
+let framesRendered = 0;
+function boot() {
+  try { resizeRenderer(); } catch (e) { console.warn('resize failed', e); }
+  if (!webglOK) return;
+  try { frameCamera(); } catch (e) {}
+  requestAnimationFrame(loop);
+}
+// Keep the canvas correctly sized inside iframes / on mobile URL-bar changes
+if (window.ResizeObserver) {
+  try { new ResizeObserver(() => resizeRenderer()).observe(canvas); } catch (e) {}
+}
+window.addEventListener('error', (ev) => {
+  if (framesRendered > 0) return; // game is running fine, don't cover it
+  const box = document.getElementById('webglError');
+  if (box) {
+    box.classList.remove('hidden');
+    box.textContent = '⚠️ Game error: ' + (ev.message || 'unknown') + ' — please reload the page.';
+  }
+});
+if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', boot);
+else boot();
+
+// Watchdog: if nothing rendered shortly after load, say so instead of showing an empty arena
+setTimeout(() => {
+  if (framesRendered > 0 || !webglOK) return;
+  const box = document.getElementById('webglError');
+  if (box) {
+    box.classList.remove('hidden');
+    box.textContent = '⚠️ The 3D arena could not start (render loop did not run). Please reload, or try another browser.';
+  }
+}, 1500);
