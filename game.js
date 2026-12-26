@@ -458,6 +458,7 @@ let arena = 'sunset';
 function setArena(key) {
   const a = ARENAS[key] || ARENAS.sunset;
   arena = ARENAS[key] ? key : 'sunset';
+  updateHomeSummary();                    // hoisted: keeps the home panel honest
   if (!webglOK || !scene) return arena;
   const L = scene.userData.lights;
   if (scene.fog) { scene.fog.color.setHex(a.fog); scene.fog.near = a.fogNear; scene.fog.far = a.fogFar; }
@@ -4179,6 +4180,20 @@ function askExit() {
    is scoped to its own container - otherwise picking MODE wiped the difficulty
    selection and left Game.diff undefined (which crashed the AI builder). */
 const diffBtns = document.querySelectorAll('#difficulty .diff-btn');
+
+/* The home panel reads the three choices back to the player right above FIGHT,
+   in the same plain words as the buttons they came from. */
+const ARENA_LABEL = { sunset: 'Sunset dojo', day: 'Bamboo grove', night: 'Moonlit castle' };
+function updateHomeSummary() {
+  const el = $('homeSummary');
+  if (!el) return;
+  const diff = DIFFS[Game.diff] || DIFFS.normal;
+  const who = diff.name.charAt(0) + diff.name.slice(1).toLowerCase();
+  const where = ARENA_LABEL[arena] || ARENA_LABEL.sunset;
+  const rules = Game.training ? 'no timer, no score' : 'first to 2 rounds';
+  el.innerHTML = 'You versus the <b>' + who + '</b> &nbsp;·&nbsp; ' + where + ' &nbsp;·&nbsp; ' + rules;
+}
+
 function pickDifficulty(key) {
   if (DIFFS[key]) Game.diff = key;
   syncDiffButtons();
@@ -4191,6 +4206,7 @@ diffBtns.forEach(b => b.addEventListener('click', () => {
 }));
 function syncDiffButtons() {
   diffBtns.forEach(b => b.classList.toggle('active', b.dataset.diff === Game.diff));
+  updateHomeSummary();
 }
 $('btnFight').addEventListener('click', startMatch);
 $('btnRematch').addEventListener('click', startMatch);
@@ -4220,6 +4236,7 @@ document.querySelectorAll('#setQuality button').forEach(b => b.addEventListener(
 }));
 function syncArenaButtons(key) {
   document.querySelectorAll('[data-arena]').forEach(b => b.classList.toggle('active', b.dataset.arena === key));
+  updateHomeSummary();
 }
 document.querySelectorAll('#setArena button, #arenas button').forEach(b => b.addEventListener('click', () => {
   Settings.arena = b.dataset.arena; setArena(Settings.arena); syncArenaButtons(Settings.arena); saveSettings(); Sound.click();
@@ -4253,6 +4270,7 @@ function setMode(training) { pickMode(training); Sound.click(); }
 function syncModeButtons() {
   $('btnModeDuel').classList.toggle('active', !Game.training);
   $('btnModeTraining').classList.toggle('active', !!Game.training);
+  updateHomeSummary();
 }
 $('btnModeDuel').addEventListener('click', () => setMode(false));
 $('btnModeTraining').addEventListener('click', () => setMode(true));
@@ -4288,6 +4306,7 @@ function showStats() {
   if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
 }
 try { showStats(); } catch (e) { console.warn('stats unavailable', e); }
+try { updateHomeSummary(); } catch (e) { console.warn('home summary unavailable', e); }
 try { loadSettings(); applySettings(); } catch (e) { console.warn('settings load', e); }
 try { syncSettingsUI(); } catch (e) { console.warn('settings ui', e); }
 
