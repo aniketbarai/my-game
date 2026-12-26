@@ -138,6 +138,7 @@
             </div>
 
             <button id="btnFight" class="btn-primary btn-home">FIGHT<span class="btn-key">ENTER</span></button>
+            <button id="btnStory" class="btn-ghost btn-story" type="button">PLAY STORY INTRO &nbsp;·&nbsp; CHAPTER 1</button>
             <p class="home-hint">Press <b>Enter</b> to start &nbsp;·&nbsp; <b>⚙</b> for graphics, audio &amp; weather</p>
           </section>
 
@@ -306,6 +307,30 @@
           <button id="btnExitYes" class="btn-primary btn-danger">✕ &nbsp;EXIT TO HOME</button>
           <button id="btnExitNo" class="btn-ghost">KEEP FIGHTING</button>
         </div>
+      </div>
+
+      <!-- Cinematic Story Intro: Chapter 1 — The Last Guardian -->
+      <div id="storyOverlay" class="story-overlay hidden" aria-live="polite">
+        <div class="story-bar story-bar-top"></div>
+        <div class="story-bar story-bar-bot"></div>
+        <div id="storyFade" class="story-fade"></div>
+
+        <div class="story-chapter">CHAPTER 1 &nbsp;·&nbsp; THE LAST GUARDIAN</div>
+        <button id="btnSkipStory" class="story-skip" type="button">SKIP <kbd>ESC</kbd></button>
+
+        <div id="storyTitleCard" class="story-title-card hidden">
+          <div class="story-title-kicker">CHAPTER 1 &nbsp;·&nbsp; THE LAST GUARDIAN</div>
+          <h2 class="story-main-title">THE LAST <em>WAR</em></h2>
+          <div class="story-title-rule"></div>
+          <p class="story-title-tag">YOUR KINGDOM. YOUR OATH. YOUR FINAL FIGHT.</p>
+        </div>
+
+        <div id="storySubWrap" class="story-sub-wrap hidden">
+          <div id="storySpeaker" class="story-speaker"></div>
+          <p id="storySubText" class="story-sub-text"></p>
+        </div>
+
+        <div class="story-progress"><div id="storyProgressFill" class="story-progress-fill"></div></div>
       </div>
     </div>
 

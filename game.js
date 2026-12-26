@@ -247,6 +247,82 @@ const Sound = {
     this._music = true; step();
   },
   stopMusic() { this._music = false; clearTimeout(this._musicTimer); },
+  /* --- orchestral story intro score: warm strings pad, brass swells, taiko --- */
+  startStoryScore() {
+    this.stopMusic();
+    this.stopStoryScore();
+    if (!this.ctx || this.muted) return;
+    const bus = this.bus('music'); if (!bus) return;
+    const t = this.ctx.currentTime;
+    const master = this.ctx.createGain();
+    master.gain.setValueAtTime(0.0001, t);
+    master.gain.exponentialRampToValueAtTime(0.55, t + 1.8);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 540;
+    master.connect(lp).connect(bus);
+    // low string drone (D2 + A2)
+    const oscs = [];
+    [73.42, 110.0, 146.83].forEach((freq, i) => {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = i === 0 ? 'sawtooth' : 'triangle';
+      o.frequency.setValueAtTime(freq, t);
+      o.detune.value = (i - 1) * 5;
+      g.gain.value = i === 0 ? 0.22 : 0.14;
+      o.connect(g).connect(master); o.start(t);
+      oscs.push(o);
+    });
+    this._storyAudio = { master, lp, oscs };
+  },
+  storyBrass(freq, dur, vol) {
+    if (!this.ctx || this.muted) return;
+    const bus = this.bus('music'); if (!bus) return;
+    const t = this.ctx.currentTime;
+    const f = freq || 110;
+    const d = dur || 2.8;
+    const v = vol || 0.22;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(240, t);
+    lp.frequency.exponentialRampToValueAtTime(1150, t + d * 0.35);
+    lp.frequency.exponentialRampToValueAtTime(280, t + d);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(v, t + d * 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    lp.connect(g).connect(bus);
+    [f, f * 1.5].forEach((hz, i) => {
+      const o = this.ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(hz, t);
+      o.detune.value = i ? 4 : -4;
+      o.connect(lp); o.start(t); o.stop(t + d + 0.05);
+    });
+  },
+  storyTaiko() {
+    if (!this.ctx || this.muted) return;
+    const bus = this.bus('sfx') || this.ctx.destination;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(110, t);
+    o.frequency.exponentialRampToValueAtTime(36, t + 0.55);
+    g.gain.setValueAtTime(0.55, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    o.connect(g).connect(bus); o.start(t); o.stop(t + 0.95);
+    this.noise(0.18, 0.24, 240, 0.6);
+  },
+  stopStoryScore() {
+    if (!this._storyAudio) return;
+    const s = this._storyAudio;
+    this._storyAudio = null;
+    try {
+      if (this.ctx) {
+        const t = this.ctx.currentTime;
+        s.master.gain.setTargetAtTime(0.0001, t, 0.25);
+        setTimeout(() => { s.oscs.forEach(o => { try { o.stop(); } catch (e) {} }); }, 500);
+      } else {
+        s.oscs.forEach(o => { try { o.stop(); } catch (e) {} });
+      }
+    } catch (e) {}
+  },
   victory() {
     [0, 0.12, 0.26, 0.42].forEach((dt, i) => setTimeout(() => this.tone([392, 494, 587, 784][i], 0.5, 'triangle', 0.14), dt * 1000));
   },
@@ -3030,6 +3106,7 @@ window.addEventListener('keydown', e => {
     else { tapDir = dir; tapAt = t; }
   }
   if (k === 'escape') {
+    if (typeof StoryIntro !== 'undefined' && StoryIntro.active) { StoryIntro.skip(); return; }
     if (!$('help').classList.contains('hidden')) { Sound.click(); $('help').classList.add('hidden'); return; }
     if (!$('settings').classList.contains('hidden')) { closeSettings(); return; }
     if (!$('exitConfirm').classList.contains('hidden')) {
@@ -3253,6 +3330,7 @@ function togglePause() {
 /* Leave the match and go back to the home screen */
 function exitToHome() {
   Sound.click();
+  if (typeof StoryIntro !== 'undefined' && StoryIntro.active) StoryIntro.cleanup();
   clearTimeout(roundFightT); clearTimeout(roundNextT);
   paused = false;
   Game.mode = 'menu'; Game.fighting = false;
@@ -4102,6 +4180,261 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 if (typeof location !== 'undefined' && /[?&]gate=1\b/.test(location.search || '')) MobileGate.forced = true;
 try { syncMobileGate(); } catch (e) {}
 
+/* ================= Story Intro Cinematic (Chapter 1: The Last Guardian) ================= */
+const STORY_DURATION = 36.0;
+const STORY_SUBS = [
+  { a: 0.4,  b: 3.1,  speaker: '',                  text: 'For generations, the Kingdom of Eldoria lived in peace.' },
+  { a: 3.2,  b: 5.9,  speaker: '',                  text: 'Among its finest warriors stood Kael — sworn to protect it, no matter the cost.' },
+  { a: 6.5,  b: 9.6,  speaker: '',                  text: 'One night, the ruthless warlord Draven invaded Eldoria.' },
+  { a: 9.7,  b: 12.8, speaker: '',                  text: 'Villages burned. Castles fell. And the king was captured.' },
+  { a: 13.5, b: 17.2, speaker: 'THE OLD COMMANDER', text: '“The kingdom may fall, but its spirit must never die.”' },
+  { a: 17.3, b: 21.1, speaker: 'THE OLD COMMANDER', text: '“You are our last hope. Protect those who cannot protect themselves.”' },
+  { a: 22.0, b: 27.4, speaker: 'KAEL',              text: '“They have taken our homes. They have taken our people. But they will never take our honor.”' },
+  { a: 28.0, b: 30.8, speaker: 'NARRATOR',          text: '“When kingdoms fall, legends rise. When hope disappears, one warrior remains.”' }
+];
+const StoryIntro = {
+  active: false, t: 0, act: 0, savedArena: 'sunset', savedWeather: 'auto',
+  commander: null, fireLight: null, subIdx: -1, drawn: false, titleShown: false,
+  start() {
+    if (MobileGate.up) return false;
+    Sound.ensure(); Sound.click();
+    clearTimeout(roundFightT); clearTimeout(roundNextT);
+    this.active = true; this.t = 0; this.act = 0; this.subIdx = -1;
+    this.drawn = false; this.titleShown = false;
+    this.savedArena = arena || Settings.arena || 'sunset';
+    this.savedWeather = Weather.mode || Settings.weather || 'auto';
+    Game.mode = 'story'; Game.fighting = false; Game.training = false;
+    paused = false;
+    if (menu) menu.classList.add('hidden');
+    if (over) over.classList.add('hidden');
+    if (hud) hud.classList.add('hidden');
+    $('btnExit').classList.add('hidden');
+    $('paused').classList.add('hidden');
+    const ov = $('storyOverlay');
+    if (ov) { ov.classList.remove('hidden'); ov.classList.remove('retract'); }
+    const tc = $('storyTitleCard'); if (tc) tc.classList.add('hidden');
+    const sw = $('storySubWrap'); if (sw) sw.classList.add('hidden');
+    const fd = $('storyFade'); if (fd) fd.classList.remove('black');
+    const pf = $('storyProgressFill'); if (pf) pf.style.width = '0%';
+    clearSplat();
+
+    // Act 1 starts in peaceful daylight Eldoria
+    setArena('day');
+    Weather.setMode('clear');
+    if (Game.player) {
+      Game.player.reset(-1.8, 1);
+      Game.player.state = 'idle';
+    }
+    if (Game.enemy) {
+      Game.enemy.reset(5.4, -1);
+      Game.enemy.state = 'idle';
+      if (Game.enemy.rig) Game.enemy.rig.group.visible = false;
+    }
+    // spawn temporary Old Commander rig for Act 3 (removed on finish/skip)
+    if (webglOK && scene && !this.commander) {
+      this.commander = buildFighter({
+        skin: 0xdab090, kimono: 0x3b3532, hakama: 0x26211f, obi: 0xc4a462,
+        hair: 0xb8b8be, ring: 0xd7a93a, armor: 0x332b26, crest: false
+      });
+      this.commander.group.position.set(-0.55, 0, 0.35);
+      this.commander.group.rotation.y = Math.PI;
+      this.commander.group.visible = false;
+      this.commander.fall.rotation.z = Math.PI / 2 - 0.14;
+      this.commander.fall.position.y = 0.16;
+      if (this.commander.ring) this.commander.ring.visible = false;
+      scene.add(this.commander.group);
+    }
+    if (webglOK && scene && !this.fireLight) {
+      this.fireLight = new THREE.PointLight(0xff5a1f, 0, 26, 1.4);
+      this.fireLight.position.set(2.5, 4.2, -11);
+      scene.add(this.fireLight);
+    }
+    Sound.startAmbience();
+    Sound.startStoryScore();
+    return true;
+  },
+  cleanup() {
+    this.active = false;
+    Sound.stopStoryScore();
+    if (this.commander) {
+      if (this.commander.group && this.commander.group.parent) this.commander.group.parent.remove(this.commander.group);
+      if (this.commander.contact && this.commander.contact.parent) this.commander.contact.parent.remove(this.commander.contact);
+      if (this.commander.trail && this.commander.trail.mesh && this.commander.trail.mesh.parent) {
+        this.commander.trail.mesh.parent.remove(this.commander.trail.mesh);
+      }
+    }
+    this.commander = null;
+    if (this.fireLight && this.fireLight.parent) {
+      this.fireLight.parent.remove(this.fireLight);
+    }
+    this.fireLight = null;
+    if (Game.enemy && Game.enemy.rig) Game.enemy.rig.group.visible = true;
+    const ov = $('storyOverlay');
+    if (ov) { ov.classList.add('hidden'); ov.classList.remove('retract'); }
+    const fd = $('storyFade'); if (fd) fd.classList.remove('black');
+    const tc = $('storyTitleCard'); if (tc) tc.classList.add('hidden');
+    const sw = $('storySubWrap'); if (sw) sw.classList.add('hidden');
+    setArena(this.savedArena);
+    Weather.setMode(this.savedWeather);
+  },
+  skip() {
+    if (!this.active) return;
+    this.cleanup();
+    startMatch();
+  },
+  finish() {
+    if (!this.active) return;
+    this.cleanup();
+    startMatch();
+  },
+  update(dt, now) {
+    if (!this.active) return;
+    this.t += dt;
+    const t = this.t;
+    const pf = $('storyProgressFill');
+    if (pf) pf.style.width = clamp((t / STORY_DURATION) * 100, 0, 100) + '%';
+
+    // Dip-to-black transitions between acts
+    const fd = $('storyFade');
+    if (fd) {
+      const dark = (t > 5.85 && t < 6.45) || (t > 12.8 && t < 13.45) || (t > 21.1 && t < 21.75) || (t > 34.8);
+      fd.classList.toggle('black', dark);
+    }
+
+    // Subtitles
+    let idx = -1;
+    for (let i = 0; i < STORY_SUBS.length; i++) {
+      if (t >= STORY_SUBS[i].a && t <= STORY_SUBS[i].b) { idx = i; break; }
+    }
+    if (idx !== this.subIdx) {
+      this.subIdx = idx;
+      const sw = $('storySubWrap'), sp = $('storySpeaker'), tx = $('storySubText');
+      if (sw && sp && tx) {
+        if (idx < 0) sw.classList.add('hidden');
+        else {
+          sp.textContent = STORY_SUBS[idx].speaker;
+          sp.style.display = STORY_SUBS[idx].speaker ? '' : 'none';
+          tx.textContent = STORY_SUBS[idx].text;
+          sw.classList.remove('hidden');
+        }
+      }
+    }
+
+    const p = Game.player, e = Game.enemy;
+    // Act 1 (0–6s): Peaceful Eldoria
+    if (t < 6.2) {
+      if (this.act !== 1) { this.act = 1; }
+      const q = clamp(t / 6.2, 0, 1);
+      if (camera) {
+        camera.position.set(lerp(-5.8, -1.2, q), lerp(3.1, 1.85, q), lerp(14.5, 8.6, q));
+        camera.lookAt(lerp(0, -1.6, q), lerp(1.9, 1.15, q), lerp(-10, -2, q));
+      }
+    }
+    // Act 2 (6.2–13.1s): Draven's invasion & burning kingdom
+    else if (t < 13.1) {
+      if (this.act !== 2) {
+        this.act = 2;
+        setArena('sunset');
+        Sound.storyBrass(82.4, 3.6, 0.25);
+        Sound.thunder();
+        if (e) { e.reset(3.2, -1); if (e.rig) e.rig.group.visible = true; e.state = 'walk'; e.vx = -0.35; }
+        if (p && p.rig) p.rig.group.visible = false;
+      }
+      const q = clamp((t - 6.2) / 6.9, 0, 1);
+      if (this.fireLight) this.fireLight.intensity = 2.6 + Math.sin(now * 0.011) * 0.7;
+      if (Math.random() < 0.45) {
+        spawnP(rand(-10, 10), 0.3, rand(-14, -4), rand(-0.6, 0.6), rand(1.4, 3.2), rand(-0.4, 0.4), rand(0.9, 1.8), 1.0, rand(0.32, 0.65), 0.08, false);
+      }
+      if (camera) {
+        camera.position.set(lerp(4.6, 1.2, q) + Math.sin(now * 0.004) * 0.04, lerp(2.2, 1.45, q), lerp(10.5, 5.4, q));
+        camera.lookAt(e ? e.x : 2.2, 1.15, -1.5);
+      }
+    }
+    // Act 3 (13.1–21.4s): Ruins & The Old Commander's final words
+    else if (t < 21.4) {
+      if (this.act !== 3) {
+        this.act = 3;
+        setArena('night');
+        Weather.setMode('rain');
+        Sound.storyBrass(110, 2.4, 0.14);
+        if (p) { p.reset(-2.0, 1); p.state = 'crouch'; if (p.rig) p.rig.group.visible = true; }
+        if (e && e.rig) e.rig.group.visible = false;
+        if (this.commander) this.commander.group.visible = true;
+      }
+      const q = clamp((t - 13.1) / 8.3, 0, 1);
+      if (this.fireLight) this.fireLight.intensity = 1.6 + Math.sin(now * 0.009) * 0.4;
+      if (camera) {
+        camera.position.set(lerp(-3.2, -1.1, q), lerp(1.6, 1.05, q), lerp(4.8, 3.1, q));
+        camera.lookAt(-1.25, 0.72, 0.15);
+      }
+    }
+    // Act 4 (21.4–27.7s): Kael rises, draws royal katana & swears his oath
+    else if (t < 27.7) {
+      if (this.act !== 4) {
+        this.act = 4;
+        setArena('sunset');
+        Weather.setMode('clear');
+        if (this.commander) this.commander.group.visible = false;
+        if (p) { p.reset(-1.8, 1); p.state = 'idle'; if (p.rig) p.rig.group.visible = true; }
+        if (e) { e.reset(2.8, -1); if (e.rig) e.rig.group.visible = true; e.state = 'idle'; }
+        Sound.storyBrass(146.83, 3.2, 0.22);
+      }
+      if (!this.drawn && t > 24.4 && p) {
+        this.drawn = true;
+        p.startDraw();
+      }
+      const q = clamp((t - 21.4) / 6.3, 0, 1);
+      if (this.fireLight) this.fireLight.intensity = 2.2 + Math.sin(now * 0.01) * 0.55;
+      if (Math.random() < 0.35) {
+        spawnP(rand(-7, 7), 0.2, rand(-9, 1), rand(-0.4, 0.4), rand(1.1, 2.6), rand(-0.3, 0.3), rand(0.9, 1.7), 1.0, rand(0.4, 0.72), 0.14, false);
+      }
+      if (camera) {
+        const ang = lerp(-0.85, 0.35, q);
+        const rad = lerp(3.6, 2.9, q);
+        camera.position.set(-1.8 + Math.sin(ang) * rad, lerp(1.05, 1.38, q), Math.cos(ang) * rad);
+        camera.lookAt(-1.8, 1.15, 0);
+      }
+    }
+    // Act 5 (27.7–33.6s): Narrator + THE LAST WAR Title Reveal
+    else if (t < 33.6) {
+      if (this.act !== 5) {
+        this.act = 5;
+        Sound.storyTaiko();
+        Sound.storyBrass(73.42, 4.2, 0.28);
+      }
+      if (!this.titleShown && t > 30.8) {
+        this.titleShown = true;
+        Sound.storyTaiko();
+        const tc = $('storyTitleCard'); if (tc) tc.classList.remove('hidden');
+      }
+      const q = clamp((t - 27.7) / 5.9, 0, 1);
+      if (camera) {
+        camera.position.set(0.3 + Math.sin(q * Math.PI) * 0.35, 1.55, lerp(8.4, 6.8, q));
+        camera.lookAt(0.3, 1.15, 0);
+      }
+    }
+    // Act 6 (33.6–36.0s): Letterbox retracts, smooth handoff into duel
+    else {
+      if (this.act !== 6) {
+        this.act = 6;
+        const ov = $('storyOverlay'); if (ov) ov.classList.add('retract');
+        const tc = $('storyTitleCard'); if (tc) tc.classList.add('hidden');
+      }
+      const q = clamp((t - 33.6) / 2.4, 0, 1);
+      if (camera) {
+        camera.position.set(lerp(0.3, 0, q), lerp(1.55, 1.62, q), lerp(6.8, 7.6, q));
+        camera.lookAt(0, lerp(1.15, 1.02, q), 0);
+      }
+    }
+
+    if (t >= STORY_DURATION) this.finish();
+  }
+};
+const btnStory = $('btnStory');
+if (btnStory) btnStory.addEventListener('click', () => StoryIntro.start());
+const btnSkipStory = $('btnSkipStory');
+if (btnSkipStory) btnSkipStory.addEventListener('click', () => StoryIntro.skip());
+
 function loop(now) {
   requestAnimationFrame(loop);
   if (MobileGate.up) return;          // phones/tablets: no rendering at all
@@ -4152,6 +4485,15 @@ function loop(now) {
       cl.position.x += (cl.userData.drift || 0.4) * breeze * dt;
       if (cl.position.x > 82) cl.position.x = -82;
     }
+  }
+
+  // Cinematic Story Intro (Chapter 1: The Last Guardian)
+  if (Game.mode === 'story' && StoryIntro.active) {
+    StoryIntro.update(realDt, now);
+    camState.init = false; cinematic = null; Game.timeScale = 1;
+    renderer.render(scene, camera);
+    framesRendered++;
+    return;
   }
 
   // Home page / match over: slow cinematic drift across the dojo

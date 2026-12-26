@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -1313,6 +1313,39 @@ check('both visible at maximum arena separation',
     /crest: true/.test(src) && /golden crescent maedate/.test(src));
   check('HUD uses the polished dark-lacquer and gold samurai theme',
     /CINEMATIC SAMURAI HUD POLISH/.test(css) && /skewX\(-12deg\)/.test(css));
+}
+
+/* ---------------- 16. story intro cinematic ---------------- */
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  check('story intro overlay, title card, play button, and skip button exist',
+    /id="storyOverlay"/.test(html) && /id="storyTitleCard"/.test(html) &&
+    /id="btnStory"/.test(html) && /id="btnSkipStory"/.test(html));
+  check('story script includes Eldoria, Kael, Draven, Old Commander, and Narrator',
+    T.STORY_SUBS.some(s => /Eldoria/.test(s.text)) &&
+    T.STORY_SUBS.some(s => /Draven/.test(s.text)) &&
+    T.STORY_SUBS.some(s => s.speaker === 'THE OLD COMMANDER') &&
+    T.STORY_SUBS.some(s => s.speaker === 'KAEL') &&
+    T.STORY_SUBS.some(s => s.speaker === 'NARRATOR'));
+  check('StoryIntro plays through acts, cleans up temporary rigs, and hands off cleanly to gameplay', (() => {
+    const beforeObjs = T.scene.children.length;
+    const okStart = T.StoryIntro.start() && T.Game.mode === 'story' && T.StoryIntro.active;
+    const withProps = T.scene.children.length;
+    // advance through Act 2 (Draven), Act 3 (Commander), Act 4 (Draw), Act 5 (Title)
+    T.StoryIntro.update(7.0, 1000);
+    const act2 = T.StoryIntro.act === 2;
+    T.StoryIntro.update(8.0, 2000);
+    const act3 = T.StoryIntro.act === 3;
+    T.StoryIntro.update(10.0, 3000);
+    const act4 = T.StoryIntro.act === 4 && T.StoryIntro.drawn;
+    T.StoryIntro.update(6.2, 4000);
+    const act5 = T.StoryIntro.act === 5 && T.StoryIntro.titleShown;
+    T.StoryIntro.skip();
+    const afterObjs = T.scene.children.length;
+    const handedOff = !T.StoryIntro.active && T.Game.mode === 'intro' && afterObjs === beforeObjs;
+    T.exitToHome();
+    return okStart && withProps > beforeObjs && act2 && act3 && act4 && act5 && handedOff;
+  })());
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
