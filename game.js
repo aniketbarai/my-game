@@ -1535,7 +1535,8 @@ class Fighter {
     this.mv = 0; this.sp = newSprings();
     this.trailPts.length = 0; this.bladeSpeed = 0; this.tipInit = false; this.bladeVel.set(0, 0, 0);
     this.zone = null;
-    if (this.rig) { this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
+    returnSword(this.rig);
+    if (this.rig) { this.rig.fall.position.y = 0; this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
     this.syncRig();
   }
   canAct() {
@@ -1761,9 +1762,9 @@ class Fighter {
     Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
     if (attacker.combo >= 2) showCombo(attacker.combo + ' HIT COMBO', '#22d3ee');
     if (this.hp <= 0) {
-      this.sp.fall.v = 3; this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
+      this.sp.fall.v = 2.6; this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
       Sound.ko(); Game.shake(0.22);
-      startCinematic('ko', this.x);
+      startCinematic('ko', this.x, this.facing);
       spawnBlood(this.x, 1.0, 0, attacker.facing, 130, 6);
       splat(this.x + attacker.facing * 0.8, 0, 1.1); splat(this.x - attacker.facing * 0.5, rand(-0.6, 0.6), 0.7);
     }
@@ -1864,7 +1865,7 @@ class Fighter {
         break;
       case 'ko': {
         const f = this.sp.fall, floor = Math.PI / 2 - 0.08;
-        f.v += (2 + 14 * Math.sin(this.koRot)) * dt;          // topples faster as it tips
+        f.v += (1 + 9 * Math.sin(this.koRot)) * dt;           // topples faster as it tips
         this.koRot += f.v * dt;
         if (this.koRot >= floor) { this.koRot = floor; f.v = f.v > 1.2 ? -f.v * 0.22 : 0; }
         break;
@@ -2228,11 +2229,13 @@ function endRound(winner) {
   Game.mode = 'roundEnd'; Game.fighting = false;
   if (winner === 'player') Game.pWins++; else Game.eWins++;
   updateWins();
-  announce(winner === 'player' ? 'ROUND WON!' : 'ROUND LOST', winner === 'player' ? '' : 'ko', 1400);
+  const ko = Game.player.dead || Game.enemy.dead;
+  const say = () => announce(winner === 'player' ? 'ROUND WON!' : 'ROUND LOST', winner === 'player' ? '' : 'ko', 1400);
+  if (ko) setTimeout(() => { if (Game.mode === 'roundEnd') say(); }, 2200); else say();
   setTimeout(() => {
     if (Game.pWins >= 2 || Game.eWins >= 2) endMatch();
     else { Game.round++; startRound(); }
-  }, 1900);
+  }, ko ? 3600 : 1900);
 }
 function endMatch() {
   Game.mode = 'over';
@@ -2489,6 +2492,35 @@ function mixPose(a, b, q) {
   }
   return out;
 }
+/* the hand opens as the body goes down: the katana falls on its own */
+function dropSword(f, down, dt) {
+  const r = f.rig, sw = r.sword;
+  if (!r.drop) {
+    if (down < 0.3) return;
+    r.group.updateMatrixWorld(true);
+    r.drop = { pos: sw.position.clone(), quat: sw.quaternion.clone(), vy: 0.6, vx: -f.facing * 0.5, landed: false,
+      flat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rand(-0.6, 0.6) + (f.facing > 0 ? 0 : Math.PI), 0)) };
+    scene.attach(sw);
+  }
+  const d = r.drop;
+  if (d.landed) return;
+  d.vy -= 9.8 * dt;
+  sw.position.y += d.vy * dt; sw.position.x += d.vx * dt;
+  sw.position.z += (0.55 - sw.position.z) * Math.min(1, dt * 3);   // lands beside the body
+  sw.quaternion.slerp(d.flat, Math.min(1, dt * 5));
+  if (sw.position.y <= 0.04) {
+    sw.position.y = 0.04;
+    if (d.vy < -1.2) { d.vy = -d.vy * 0.25; d.vx *= 0.5; Sound.clang(); }
+    else { d.landed = true; sw.quaternion.copy(d.flat); }
+  }
+}
+function returnSword(r) {
+  if (!r || !r.drop) return;
+  r.handR.add(r.sword);
+  r.sword.position.copy(r.drop.pos); r.sword.quaternion.copy(r.drop.quat);
+  r.drop = null;
+}
+
 /* ribbon trail that follows the blade through the cut */
 function updateTrail(f, dt) {
   const tr = f.rig && f.rig.trail; if (!tr) return;
@@ -2671,11 +2703,22 @@ function poseFighter(f, t, dt) {
     kneeRz = lerp(-0.16, -0.5, q); kneeLz = lerp(-0.12, -0.2, q);
     shRz = lerp(1.02, 1.3, q); shLz = lerp(0.66, 1.1, q); elLz = lerp(0.95, 1.2, q);
   } else if (f.state === 'ko') {
+    /* collapse: knees give way first, then the body lands on its back and
+       the limbs sprawl. p = how far the fall has got, 0..1 */
     fallZ = f.koRot;
-    shRz = 0.55; shRx = 0.3; elRz = 0.25;
-    shLz = 0.4; shLx = -0.3; elLz = 0.35;
-    legRz = 0.22; legLz = -0.12; kneeRz = -0.3; kneeLz = -0.12;
-    torZ = 0.12; headX = 0.26; headY = 0.15;
+    const p = clamp(f.koRot / (Math.PI / 2 - 0.08), 0, 1);
+    const buckle = Math.sin(Math.PI * p);              // peaks mid-fall
+    const rest = p * p;
+    hipY = 0.95 - 0.3 * buckle;
+    torX = 0; torY = 0.12 * rest; torZ = -0.35 * buckle;
+    headX = 0.55 * rest; headY = 0.5 * rest;           // head rolls to one side
+    shRx = -1.15 * rest; shLx = 0.85 * rest;           // arms fall open
+    shRz = lerp(1.02, -0.12, rest) + 0.4 * buckle; shLz = lerp(0.66, -0.1, rest) + 0.6 * buckle;
+    elRz = lerp(0.55, 0.08, rest); elLz = lerp(0.95, 0.15, rest);
+    legRz = 0.36 * rest + 0.5 * buckle; kneeRz = -0.75 * rest - 0.8 * buckle;   // one knee stays bent
+    legLz = -0.06 * rest + 0.3 * buckle; kneeLz = -0.08 * rest - 1.0 * buckle;
+    legRx = 0.16 * rest; legLx = -0.2 * rest;
+    wristZ = 0;
   } else {
     /* ---------- idle: settle, breathe, shift weight ---------- */
     hipY = 0.95 + breathe * 0.006;
@@ -2804,10 +2847,16 @@ function poseFighter(f, t, dt) {
     r.ankleR.rotation.z = grounded ? -(r.legR.rotation.z + r.kneeR.rotation.z) : 0.2;
     r.ankleL.rotation.z = grounded ? -(r.legL.rotation.z + r.kneeL.rotation.z) : 0.2;
   }
-  r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
-  r.sword.rotation.z = lerp(r.sword.rotation.z, wristZ, f.state === 'attack' ? kAtk : Math.min(1, dt * 20));
+  if (!r.drop) r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
+  if (!r.drop) r.sword.rotation.z = lerp(r.sword.rotation.z, wristZ, f.state === 'attack' ? kAtk : Math.min(1, dt * 20));
 
   r.fall.rotation.z = f.state === 'ko' ? fallZ : lerp(r.fall.rotation.z, fallZ, k);
+  // rest the back on the gravel instead of sinking half into it
+  const down = clamp(fallZ / (Math.PI / 2 - 0.08), 0, 1);
+  r.fall.position.y = 0.14 * down * down;
+  r.blob.position.x = -0.85 * down; r.blob.scale.x = 1 + down;
+  r.ring.visible = !f.dead;
+  if (f.dead) dropSword(f, down, dt);
 
   // blade whoosh arc
   if (r.arc) {
@@ -2865,13 +2914,14 @@ let camDist = 7; // smoothed camera distance (auto-fit)
 /* damped camera state so nothing snaps: position + look target */
 const camState = { x: 0, y: 1.62, z: 9, lx: 0, ly: 1.02, init: false };
 let cinematic = null;          // { t, dur, focus, kind }
-function startCinematic(kind, focusX) {
-  cinematic = { t: 0, dur: kind === 'ko' ? 1.35 : 1.0, focus: focusX, kind };
-  Game.timeScale = 0.45;       // slow motion on the finishing blow
+function startCinematic(kind, focusX, facing) {
+  cinematic = { t: 0, dur: kind === 'ko' ? 3.4 : 1.0, focus: focusX, facing: facing || 1, kind };
+  Game.timeScale = 0.35;       // slow motion on the finishing blow
+  Game.hitstopT = 0;           // the slow motion replaces the freeze-frame
 }
 function updateCinematic(dt) {
   if (!cinematic) return;
-  cinematic.t += dt / Math.max(0.05, Game.timeScale || 1);   // cinematic runs on real time
+  cinematic.t += dt;                       // dt here is real time, not slowed time
   if (cinematic.t >= cinematic.dur) { cinematic = null; Game.timeScale = 1; }
 }
 function loop(now) {
@@ -2954,15 +3004,17 @@ function loop(now) {
   const spreadBoost = clamp((dist2 - 1.6) * 0.6, 0, 2.4);
   cz = clamp(cz - push + spreadBoost, 5.4, 21);
 
-  // finisher: slow orbit around the fallen fighter
+  // finisher: camera drops to the ground and watches the body come down
   if (cinematic) {
     const k = clamp(cinematic.t / cinematic.dur, 0, 1);
-    const ang = -0.5 + k * 0.9;
-    const rad = 4.4 + k * 1.2;
-    cx = cinematic.focus + Math.sin(ang) * rad;
+    const narrow = (camera.aspect || 1.78) < 1;
+    const ang = -0.42 + k * 0.5;
+    const rad = (narrow ? 5.2 : 3.1) - k * 0.35;
+    const bodyX = cinematic.focus - cinematic.facing * 0.7 * Math.min(1, k * 2.2);
+    cx = bodyX + Math.sin(ang) * rad;
     cz = Math.cos(ang) * rad;
-    cy = 1.35 + Math.sin(k * Math.PI) * 0.5;
-    lookX = cinematic.focus; lookY = 0.85;
+    cy = 0.3 + k * 0.12;                        // just above the gravel
+    lookX = bodyX; lookY = 0.75 - 0.5 * Math.min(1, k * 2);
   }
 
   if (Game.shakeMag > 0.002) {
