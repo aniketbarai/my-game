@@ -78,33 +78,65 @@ const Sound = {
     const g = this.ctx.createGain(); g.gain.setValueAtTime(vol || 0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f).connect(g).connect(this.bus('sfx') || this.ctx.destination); src.start(t);
   },
+  panner(x) {
+    if (!this.ctx || typeof this.ctx.createStereoPanner !== 'function') return null;
+    try { const p = this.ctx.createStereoPanner(); p.pan.value = clamp((x || 0) / 6, -0.75, 0.75); return p; }
+    catch (e) { return null; }
+  },
+  destFor(x, kind) {
+    const bus = this.bus(kind || 'sfx') || (this.ctx && this.ctx.destination);
+    const pan = (x !== undefined) ? this.panner(x) : null;
+    if (pan && bus) { pan.connect(bus); return pan; }
+    return bus;
+  },
+  metalRing(baseFreq, dur, vol, x) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const dest = this.destFor(x, 'sfx');
+    if (!dest) return;
+    // forged steel resonates with inharmonic partials rather than a square wave
+    const ratios = [1.0, 2.756, 5.404, 8.933];
+    const gains = [0.42, 0.30, 0.18, 0.10];
+    const decays = [1.0, 0.72, 0.48, 0.32];
+    const jitter = rand(0.96, 1.04);
+    for (let i = 0; i < ratios.length; i++) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = i % 2 === 0 ? 'sine' : 'triangle';
+      o.frequency.setValueAtTime(baseFreq * ratios[i] * jitter, t);
+      g.gain.setValueAtTime(Math.max(0.001, (vol || 0.18) * gains[i]), t);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + dur * decays[i]);
+      o.connect(g).connect(dest);
+      o.start(t); o.stop(t + dur * decays[i] + 0.02);
+    }
+    this.noise(0.045, (vol || 0.18) * 0.75, baseFreq * 3.4, 2.4);
+  },
   whoosh() { this.noise(0.16, 0.25, 900, 0.7); },
-  clang() { this.tone(2200, 0.12, 'square', 0.12, 1400); this.noise(0.08, 0.2, 3200, 2); },
-  parry() { this.tone(3400, 0.25, 'sine', 0.2, 2600); this.tone(1700, 0.3, 'triangle', 0.15); },
-  hit() { this.noise(0.12, 0.3, 500, 0.8); this.tone(160, 0.12, 'sine', 0.25, 70); },
-  bloodHit() { this.noise(0.18, 0.35, 350, 0.6); this.tone(120, 0.16, 'sine', 0.3, 55); this.noise(0.1, 0.15, 1800, 1.5); },
+  clang(x) { this.metalRing(rand(1180, 1460), 0.26, 0.22, x); },
+  parry(x) { this.metalRing(rand(1680, 1860), 0.58, 0.30, x); this.noise(0.06, 0.16, 4200, 2.8); },
+  hit(x) { this.noise(0.12, 0.3, rand(420, 620), 0.8); this.tone(rand(135, 175), 0.12, 'sine', 0.25, 65); if (x !== undefined) this.noise(0.07, 0.09, 260, 0.6); },
+  bloodHit(x) { this.noise(0.18, 0.35, rand(310, 420), 0.6); this.tone(rand(108, 132), 0.16, 'sine', 0.3, 52); this.noise(0.1, 0.16, rand(1500, 2100), 1.5); },
   ko() { this.tone(90, 0.6, 'sawtooth', 0.3, 40); this.noise(0.5, 0.3, 300, 0.5); },
   jump() { this.tone(300, 0.12, 'sine', 0.08, 520); },
-  click() { this.tone(700, 0.06, 'square', 0.08); },
+  click() { this.tone(rand(660, 740), 0.045, 'triangle', 0.07, 520); },
   /* --- combat --- */
   swing(kind) {
-    if (kind === 'heavy' || kind === 'overhead') { this.noise(0.3, 0.3, 420, 0.6); this.tone(150, 0.22, 'triangle', 0.07, 90); }
-    else if (kind === 'dash') { this.noise(0.22, 0.26, 1500, 0.9); }
-    else if (kind === 'low') { this.noise(0.18, 0.22, 640, 0.7); }
-    else this.noise(0.15, 0.22, 1000, 0.8);
+    if (kind === 'heavy' || kind === 'overhead') { this.noise(0.3, 0.3, rand(380, 460), 0.6); this.tone(150, 0.22, 'triangle', 0.07, 90); }
+    else if (kind === 'dash') { this.noise(0.22, 0.26, rand(1350, 1650), 0.9); }
+    else if (kind === 'low') { this.noise(0.18, 0.22, rand(580, 700), 0.7); }
+    else this.noise(0.15, 0.22, rand(920, 1100), 0.8);
   },
-  whiff() { this.noise(0.12, 0.1, 2200, 1.2); },
-  fail() { this.tone(220, 0.09, 'square', 0.05, 160); },
+  whiff() { this.noise(0.12, 0.1, rand(2000, 2400), 1.2); },
+  fail() { this.tone(220, 0.09, 'triangle', 0.06, 150); },
   dodge() { this.noise(0.14, 0.14, 700, 1.1); this.tone(420, 0.1, 'sine', 0.05, 260); },
   exhaust() { this.noise(0.35, 0.12, 520, 0.5); },
-  guardBreak() { this.tone(1800, 0.3, 'square', 0.16, 380); this.noise(0.3, 0.3, 1400, 1.4); },
-  counter() { this.tone(2600, 0.22, 'sine', 0.14, 3400); this.noise(0.12, 0.16, 2600, 2); },
-  bloodHeavy() { this.bloodHit(); this.tone(70, 0.34, 'sine', 0.26, 40); this.noise(0.25, 0.28, 260, 0.5); },
+  guardBreak(x) { this.metalRing(rand(680, 780), 0.48, 0.32, x); this.noise(0.28, 0.26, 1100, 1.2); },
+  counter() { this.metalRing(2100, 0.36, 0.2, 0); },
+  bloodHeavy(x) { this.bloodHit(x); this.tone(70, 0.34, 'sine', 0.26, 40); this.noise(0.25, 0.28, 260, 0.5); },
   footstep(land) {
-    if (land) this.noise(0.1, 0.16, 300, 0.7);
-    else this.noise(0.055, 0.055, rand(700, 1100), 1.3);
+    if (land) this.noise(0.1, 0.16, rand(260, 340), 0.7);
+    else this.noise(0.055, rand(0.045, 0.065), rand(650, 1180), rand(1.1, 1.6));
   },
-  armor() { this.noise(0.07, 0.05, 2400, 2.2); },
+  armor() { this.noise(0.07, 0.05, rand(2100, 2700), 2.2); },
   // saya (scabbard) mouth: the blade slides out, then rings free
   draw() {
     this.noise(0.30, 0.16, 2600, 1.6);
@@ -300,13 +332,24 @@ function setArena(key) {
     L.hemi.color.setHex(a.hemiSky); L.hemi.intensity = a.hemiI;
     L.amb.intensity = a.amb;
     if (L.lantern) L.lantern.intensity = a.lantern;
+    if (L.lanternR) L.lanternR.intensity = a.lantern;
     if (L.sunDisc) L.sunDisc.material.color.setHex(a.sunDisc).convertSRGBToLinear();
   }
   if (scene.userData.sky) {
     const m = scene.userData.sky.material;
-    if (!m.userData.evening) { m.userData.evening = m.map; m.userData.day = daySkyTexture(); }
-    m.map = arena === 'day' ? m.userData.day : m.userData.evening;
-    m.color.setHex(a.sky).convertSRGBToLinear();
+    if (!m.userData.evening) {
+      m.userData.evening = m.map;
+      m.userData.day = daySkyTexture();
+      m.userData.night = nightSkyTexture();
+    }
+    m.map = arena === 'day' ? m.userData.day : (arena === 'night' ? m.userData.night : m.userData.evening);
+    m.color.setHex(arena === 'night' ? 0xffffff : a.sky).convertSRGBToLinear();
+    m.needsUpdate = true;
+  }
+  if (scene.userData.cloudMat) {
+    const cc = arena === 'day' ? 0xf8fbff : (arena === 'night' ? 0x2c3c5c : 0xffd3a8);
+    scene.userData.cloudMat.color.setHex(cc).convertSRGBToLinear();
+    scene.userData.cloudMat.opacity = arena === 'night' ? 0.14 : (arena === 'day' ? 0.28 : 0.2);
   }
   if (L && L.halo) L.halo.visible = arena !== 'day';
   if (renderer) renderer.toneMappingExposure = a.exposure;
@@ -340,13 +383,6 @@ function makeGroundTexture() {
     g.fillStyle = 'rgba(' + Math.floor(rand(55, 95)) + ',' + Math.floor(rand(95, 140)) + ',' + Math.floor(rand(45, 70)) + ',' + rand(0.25, 0.6).toFixed(2) + ')';
     g.fillRect(rand(0, 1024), y, rand(1, 3), rand(3, 9));
   }
-  // packed-earth dohyo circle
-  g.fillStyle = 'rgba(214,186,140,0.2)';
-  g.beginPath(); g.ellipse(512, 256, 310, 132, 0, 0, 7); g.fill();
-  g.strokeStyle = 'rgba(240,220,180,0.4)'; g.lineWidth = 5;
-  g.beginPath(); g.ellipse(512, 256, 310, 132, 0, 0, 7); g.stroke();
-  g.strokeStyle = 'rgba(200,180,150,0.22)'; g.lineWidth = 2;
-  g.beginPath(); g.ellipse(512, 256, 292, 122, 0, 0, 7); g.stroke();
   // scattered fallen leaves
   for (let i = 0; i < 260; i++) {
     g.fillStyle = 'rgba(' + Math.floor(rand(180, 240)) + ',' + Math.floor(rand(90, 150)) + ',' + Math.floor(rand(110, 160)) + ',' + rand(0.3, 0.75).toFixed(2) + ')';
@@ -355,6 +391,56 @@ function makeGroundTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.encoding = THREE.sRGBEncoding;
   return tex;
+}
+function dohyoRingTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 1024, 512);
+  // single packed-earth ring centered in the arena
+  const rad = g.createRadialGradient(512, 256, 60, 512, 256, 360);
+  rad.addColorStop(0, 'rgba(214,186,140,0.22)');
+  rad.addColorStop(0.78, 'rgba(196,166,122,0.16)');
+  rad.addColorStop(1, 'rgba(180,150,110,0)');
+  g.fillStyle = rad;
+  g.beginPath(); g.ellipse(512, 256, 355, 165, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(240,220,180,0.34)'; g.lineWidth = 6;
+  g.beginPath(); g.ellipse(512, 256, 315, 142, 0, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = 'rgba(200,180,150,0.18)'; g.lineWidth = 2.5;
+  g.beginPath(); g.ellipse(512, 256, 294, 130, 0, 0, Math.PI * 2); g.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+function makeBumpTexture(kind, repeatX, repeatY) {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
+  if (kind === 'weave') {
+    for (let i = 0; i < 256; i += 4) {
+      g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(i, 0, 2, 256);
+      g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, i, 256, 1.5);
+    }
+  } else if (kind === 'wood') {
+    for (let i = 0; i < 80; i++) {
+      g.strokeStyle = i % 2 ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.22)';
+      g.lineWidth = rand(0.8, 2.6);
+      g.beginPath();
+      const y = rand(0, 256); g.moveTo(0, y);
+      for (let x = 0; x <= 256; x += 24) g.lineTo(x, y + Math.sin(x * 0.05 + i) * rand(1, 4));
+      g.stroke();
+    }
+  } else {
+    // stone / gravel micro-relief
+    for (let i = 0; i < 3600; i++) {
+      const v = Math.floor(rand(70, 210));
+      g.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+      g.fillRect(rand(0, 256), rand(0, 256), rand(1, 3.5), rand(1, 3.5));
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeatX || 2, repeatY || 2);
+  return t;
 }
 function makeSkyTexture() {
   const c = document.createElement('canvas'); c.width = 8; c.height = 512;
@@ -412,6 +498,25 @@ function daySkyTexture() {
   const grad = g.createLinearGradient(0, 0, 0, 512);
   grad.addColorStop(0, '#2f6fc4'); grad.addColorStop(0.55, '#6fa8e0'); grad.addColorStop(1, '#dcecf5');
   g.fillStyle = grad; g.fillRect(0, 0, 8, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+function nightSkyTexture() {
+  const c = document.createElement('canvas'); c.width = 32; c.height = 512;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.00, '#02050c');
+  grad.addColorStop(0.32, '#071126');
+  grad.addColorStop(0.66, '#0d1b36');
+  grad.addColorStop(0.88, '#172a4d');
+  grad.addColorStop(1.00, '#22385e');
+  g.fillStyle = grad; g.fillRect(0, 0, 32, 512);
+  for (let i = 0; i < 160; i++) {
+    g.fillStyle = 'rgba(220,235,255,' + rand(0.2, 0.85).toFixed(2) + ')';
+    const sz = Math.random() < 0.15 ? 2 : 1;
+    g.fillRect(rand(0, 32), rand(2, 270), sz, sz);
+  }
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
   return t;
@@ -556,14 +661,16 @@ function bannerTexture() {
 
 function buildWorld() {
   /* ================= materials ================= */
-  const woodM = new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0x9a6a45, roughness: 0.9 });
-  const darkWood = new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0x4a2f22, roughness: 0.92 });
+  const woodBump = makeBumpTexture('wood', 3, 3);
+  const stoneBump = makeBumpTexture('stone', 2, 2);
+  const woodM = new THREE.MeshStandardMaterial({ map: woodTexture(), bumpMap: woodBump, bumpScale: 0.03, color: 0x9a6a45, roughness: 0.9 });
+  const darkWood = new THREE.MeshStandardMaterial({ map: woodTexture(), bumpMap: woodBump, bumpScale: 0.035, color: 0x4a2f22, roughness: 0.92 });
   const redLacquer = new THREE.MeshStandardMaterial({ color: 0xb31d24, roughness: 0.42, metalness: 0.12 });
-  const stoneM = new THREE.MeshStandardMaterial({ map: stoneTexture(), color: 0x9aa0a6, roughness: 0.95 });
+  const stoneM = new THREE.MeshStandardMaterial({ map: stoneTexture(), bumpMap: stoneBump, bumpScale: 0.045, color: 0x9aa0a6, roughness: 0.95 });
   const plaster = mat(0xefe6d6, 0.92);
   const roofM = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.72, metalness: 0.18 });
   const goldM = new THREE.MeshStandardMaterial({ color: 0xd7a93a, roughness: 0.32, metalness: 0.9 });
-  const barkM = new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0x5b4034, roughness: 0.95 });
+  const barkM = new THREE.MeshStandardMaterial({ map: woodTexture(), bumpMap: woodBump, bumpScale: 0.05, color: 0x5b4034, roughness: 0.95 });
 
   /* ================= sky ================= */
   const sky = new THREE.Mesh(new THREE.SphereGeometry(120, 32, 20),
@@ -578,14 +685,19 @@ function buildWorld() {
       depthWrite: false, fog: false }));
   halo.position.set(15, 13, -79); scene.add(halo);
 
-  // long evening clouds
+  // long evening clouds (drifting & recolored per arena)
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffd3a8, transparent: true, opacity: 0.2, fog: false });
+  const clouds = [];
   for (let i = 0; i < 10; i++) {
     const cl = new THREE.Mesh(new THREE.SphereGeometry(rand(3, 7), 12, 8), cloudMat);
     cl.scale.set(rand(1.8, 3.4), rand(0.09, 0.18), 1);
     cl.position.set(rand(-70, 70), rand(9, 21), rand(-84, -46));
+    cl.userData.drift = rand(0.25, 0.65);
     scene.add(cl);
+    clouds.push(cl);
   }
+  scene.userData.cloudMat = cloudMat;
+  scene.userData.clouds = clouds;
 
   /* ================= lighting ================= */
   const amb = new THREE.AmbientLight(0xffe6c8, 0.18); scene.add(amb);
@@ -611,6 +723,7 @@ function buildWorld() {
   scene.userData.sky = sky;
 
   /* ================= bamboo, hanging lanterns ================= */
+  scene.userData.wind = scene.userData.wind || [];      // anything that bends in the wind
   (function bambooGrove() {
     const caneM = new THREE.MeshStandardMaterial({ color: 0x6f8f3a, roughness: 0.72 });
     const leafM = new THREE.MeshStandardMaterial({ color: 0x3f5f28, roughness: 0.85, side: THREE.DoubleSide });
@@ -619,16 +732,22 @@ function buildWorld() {
       const group = new THREE.Group();
       for (let i = 0; i < 9; i++) {
         const h = rand(5, 9);
+        const pivot = new THREE.Group();
+        pivot.position.set(rand(-1.6, 1.6), 0, rand(-1.4, 1.4));
+        pivot.rotation.z = rand(-0.06, 0.06);
         const cane = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, h, 6), caneM);
-        cane.position.set(rand(-1.6, 1.6), h / 2, rand(-1.4, 1.4));
-        cane.rotation.z = rand(-0.08, 0.08); cane.castShadow = true;
-        group.add(cane);
+        cane.position.y = h / 2;
+        cane.castShadow = true;
+        pivot.add(cane);
         for (let l = 0; l < 3; l++) {
           const leaf = new THREE.Mesh(new THREE.PlaneGeometry(rand(0.5, 0.9), rand(0.3, 0.5)), leafM);
-          leaf.position.set(cane.position.x + rand(-0.4, 0.4), h - rand(0.2, 1.6), cane.position.z + rand(-0.4, 0.4));
+          leaf.position.set(rand(-0.4, 0.4), h - rand(0.2, 1.6), rand(-0.4, 0.4));
           leaf.rotation.set(rand(-0.6, 0.6), rand(0, 3), rand(-0.5, 0.5));
-          group.add(leaf);
+          pivot.add(leaf);
+          scene.userData.wind.push({ obj: leaf, ph: rand(0, 6.28), rz: leaf.rotation.z, rx: leaf.rotation.x, amp: rand(0.8, 1.5), leaf: true });
         }
+        group.add(pivot);
+        scene.userData.wind.push({ obj: pivot, ph: rand(0, 6.28), rz: pivot.rotation.z, amp: rand(0.6, 1.3), leaf: false });
       }
       group.position.set(bx, 0, bz); scene.add(group);
     }
@@ -645,11 +764,10 @@ function buildWorld() {
       const lx = x + (x < 0 ? 0.62 : -0.62);
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.34, 10), paper);
       lamp.position.set(lx, 2.78, z); scene.add(lamp);
-      if (i === 0) {
-        const glow = new THREE.PointLight(0xffb066, 1.5, 9, 2);
-        glow.position.set(lx, 2.7, z); scene.add(glow);
-        scene.userData.lights.lantern = glow;
-      }
+      const glow = new THREE.PointLight(0xffb066, 1.5, 9, 2);
+      glow.position.set(lx, 2.7, z); scene.add(glow);
+      if (i === 0) scene.userData.lights.lantern = glow;
+      else scene.userData.lights.lanternR = glow;
     });
   })();
 
@@ -661,20 +779,26 @@ function buildWorld() {
   if (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy) {
     groundTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   }
+  const groundBump = makeBumpTexture('stone', 6, 4);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 60),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
+    new THREE.MeshStandardMaterial({ map: groundTex, bumpMap: groundBump, bumpScale: 0.04, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   scene.userData.ground = ground;
-  scene.userData.wind = scene.userData.wind || [];      // anything that bends in the wind
+
+  // Single un-tiled packed-earth dohyo fighting ring (decoupled from tiled gravel)
+  const dohyo = new THREE.Mesh(new THREE.PlaneGeometry(14, 7),
+    new THREE.MeshStandardMaterial({ map: dohyoRingTexture(), transparent: true, depthWrite: false, roughness: 0.96 }));
+  dohyo.rotation.x = -Math.PI / 2; dohyo.position.y = 0.004; dohyo.receiveShadow = true; scene.add(dohyo);
 
   // Blood splatter layer (dynamic canvas texture, world x in [-14,14], z in [-4,4])
+  // Lit standard material with low roughness so wet blood darkens at night and catches specular sheen
   const sc = document.createElement('canvas'); sc.width = 1024; sc.height = 256;
   splatCtx = sc.getContext('2d');
   splatTex = new THREE.CanvasTexture(sc);
   splatTex.encoding = THREE.sRGBEncoding;
   const splat = new THREE.Mesh(new THREE.PlaneGeometry(28, 8),
-    new THREE.MeshBasicMaterial({ map: splatTex, transparent: true, depthWrite: false }));
-  splat.rotation.x = -Math.PI / 2; splat.position.y = 0.012; scene.add(splat);
+    new THREE.MeshStandardMaterial({ map: splatTex, transparent: true, depthWrite: false, roughness: 0.22, metalness: 0.12 }));
+  splat.rotation.x = -Math.PI / 2; splat.position.y = 0.012; splat.receiveShadow = true; scene.add(splat);
 
   /* ================= distant landscape ================= */
   // Mt. Fuji with snow cap
@@ -789,19 +913,23 @@ function buildWorld() {
   const leafMat = new THREE.MeshStandardMaterial({ color: 0x4f9a52, side: THREE.DoubleSide, roughness: 0.9 });
   for (let i = 0; i < 22; i++) {
     const bx = rand(-26, 26), bz = rand(-24, -16), h = rand(5, 8.5);
+    const pivot = new THREE.Group();
+    pivot.position.set(bx, 0, bz);
+    pivot.rotation.z = rand(-0.05, 0.05);
     const stalk = new THREE.Mesh(new THREE.CylinderGeometry(rand(0.05, 0.08), rand(0.07, 0.11), h, 7), bambooMat);
-    stalk.position.set(bx, h / 2, bz); stalk.rotation.z = rand(-0.05, 0.05);
-    stalk.castShadow = true; scene.add(stalk);
-    // only the top of the stalk sways, so hang the pivot at the base
-    scene.userData.wind.push({ obj: stalk, ph: rand(0, 6.28), rz: stalk.rotation.z, amp: rand(0.6, 1.4), leaf: false });
+    stalk.position.y = h / 2;
+    stalk.castShadow = true; pivot.add(stalk);
     for (let j = 0; j < 2; j++) {
       const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), leafMat);
-      leaf.position.set(bx + rand(-0.5, 0.5), h - rand(0.3, 1.6), bz + rand(-0.4, 0.4));
+      leaf.position.set(rand(-0.5, 0.5), h - rand(0.3, 1.6), rand(-0.4, 0.4));
       leaf.rotation.set(rand(-0.4, 0.4), rand(0, 3.14), rand(-0.5, 0.5));
-      leaf.castShadow = true; scene.add(leaf);
+      leaf.castShadow = true; pivot.add(leaf);
       scene.userData.wind.push({ obj: leaf, ph: rand(0, 6.28), rz: leaf.rotation.z, rx: leaf.rotation.x,
         amp: rand(0.8, 1.6), leaf: true });
     }
+    scene.add(pivot);
+    // pivot sits at the base (y = 0) so only the top sways in the wind
+    scene.userData.wind.push({ obj: pivot, ph: rand(0, 6.28), rz: pivot.rotation.z, amp: rand(0.6, 1.4), leaf: false });
   }
 
   /* ---- stone lanterns (toro) with warm light ---- */
@@ -868,15 +996,32 @@ function clearSplat() { if (splatCtx) { splatCtx.clearRect(0, 0, 1024, 256); spl
 
 /* ================= Particles (blood + sparks) ================= */
 const MAXP = 2600;
-let pGeo, pPos, pCol, parts = [];
+let pGeo, pPos, pCol, sGeo, sPos, sCol, parts = [];
 function initParticles() {
+  const sprite = dotTexture();
   pGeo = new THREE.BufferGeometry();
   pPos = new Float32Array(MAXP * 3); pCol = new Float32Array(MAXP * 3);
-  for (let i = 0; i < MAXP; i++) { pPos[i * 3 + 1] = -999; parts.push({ alive: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 1, blood: true }); }
+  sGeo = new THREE.BufferGeometry();
+  sPos = new Float32Array(MAXP * 3); sCol = new Float32Array(MAXP * 3);
+  for (let i = 0; i < MAXP; i++) {
+    pPos[i * 3 + 1] = -999;
+    sPos[i * 3 + 1] = -999;
+    parts.push({ alive: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 1, blood: true });
+  }
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
   pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
-  const pts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.08, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }));
-  pts.frustumCulled = false; scene.add(pts);
+  const bloodPts = new THREE.Points(pGeo, new THREE.PointsMaterial({
+    size: 0.11, map: sprite, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false
+  }));
+  bloodPts.frustumCulled = false; scene.add(bloodPts);
+
+  sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3).setUsage(THREE.DynamicDrawUsage));
+  sGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3).setUsage(THREE.DynamicDrawUsage));
+  const sparkPts = new THREE.Points(sGeo, new THREE.PointsMaterial({
+    size: 0.13, map: sprite, vertexColors: true, transparent: true, opacity: 0.95,
+    depthWrite: false, blending: THREE.AdditiveBlending
+  }));
+  sparkPts.frustumCulled = false; scene.add(sparkPts);
 }
 let particleSkip = 0;
 function spawnP(x, y, z, vx, vy, vz, life, r, g, b, blood) {
@@ -888,7 +1033,13 @@ function spawnP(x, y, z, vx, vy, vz, life, r, g, b, blood) {
     const p = parts[i];
     if (!p.alive) {
       p.alive = true; p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz; p.t = 0; p.life = life; p.blood = blood;
-      pCol[i * 3] = r; pCol[i * 3 + 1] = g; pCol[i * 3 + 2] = b;
+      if (blood) {
+        pCol[i * 3] = r; pCol[i * 3 + 1] = g; pCol[i * 3 + 2] = b;
+        sPos[i * 3 + 1] = -999;
+      } else {
+        sCol[i * 3] = r; sCol[i * 3 + 1] = g; sCol[i * 3 + 2] = b;
+        pPos[i * 3 + 1] = -999;
+      }
       return;
     }
   }
@@ -904,7 +1055,7 @@ function spawnBlood(x, y, z, dirX, count, power) {
       up * sp * 0.7,
       rand(-1.1, 1.1),
       rand(0.5, 1.4),
-      bright ? 0.78 : 0.45, bright ? 0.1 : 0.04, bright ? 0.08 : 0.03, true);
+      bright ? 0.62 : 0.34, bright ? 0.06 : 0.025, bright ? 0.05 : 0.02, true);
   }
 }
 function spawnSparks(x, y, z, count) {
@@ -918,18 +1069,34 @@ function updateParticles(dt) {
     const p = parts[i];
     if (!p.alive) continue;
     p.t += dt;
-    if (p.t >= p.life) { p.alive = false; pPos[i * 3 + 1] = -999; continue; }
+    if (p.t >= p.life) {
+      p.alive = false;
+      pPos[i * 3 + 1] = -999;
+      if (sPos) sPos[i * 3 + 1] = -999;
+      continue;
+    }
     p.vy -= 13 * dt;
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     if (p.y < 0.03) {
       p.y = 0.03;
       if (p.blood && Math.random() < 0.35) splat(p.x, p.z, rand(0.06, 0.2));
-      p.alive = false; pPos[i * 3 + 1] = -999; continue;
+      p.alive = false;
+      pPos[i * 3 + 1] = -999;
+      if (sPos) sPos[i * 3 + 1] = -999;
+      continue;
     }
-    pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z;
+    if (p.blood) {
+      pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z;
+    } else if (sPos) {
+      sPos[i * 3] = p.x; sPos[i * 3 + 1] = p.y; sPos[i * 3 + 2] = p.z;
+    }
   }
   pGeo.attributes.position.needsUpdate = true;
   pGeo.attributes.color.needsUpdate = true;
+  if (sGeo) {
+    sGeo.attributes.position.needsUpdate = true;
+    sGeo.attributes.color.needsUpdate = true;
+  }
 }
 /* Floating embers + dust motes drifting through the arena light */
 let emberGeo, emberPos, embers = [];
@@ -1076,16 +1243,17 @@ const Weather = {
     scene.add(this.drops);
     this.dropPos = pos;
 
-    // standing water: glossy discs that only exist while it is raining
-    const pm = new THREE.MeshStandardMaterial({ color: 0x2b3440, metalness: 0.92, roughness: 0.06,
-      transparent: true, opacity: 0 });
+    // standing water: feathered glossy pools that only exist while it is raining
+    const puddleMask = dotTexture();
+    const pm = new THREE.MeshStandardMaterial({ color: 0x202a36, metalness: 0.78, roughness: 0.08,
+      alphaMap: puddleMask, transparent: true, opacity: 0, depthWrite: false });
     for (let i = 0; i < 7; i++) {
-      const geo2 = new THREE.CircleGeometry(rand(0.5, 1.5), 18);
+      const geo2 = new THREE.PlaneGeometry(rand(1.4, 3.2), rand(1.1, 2.4));
       const pud = new THREE.Mesh(geo2, pm.clone());
       pud.rotation.x = -Math.PI / 2;
+      pud.rotation.z = rand(0, Math.PI);
       pud.position.set(rand(-9, 9), 0.006, rand(-3.2, 2.4));
-      pud.scale.z = rand(0.6, 1.4);
-      pud.visible = false; pud.receiveShadow = false;
+      pud.visible = false; pud.receiveShadow = true;
       scene.add(pud); this.puddles.push(pud);
     }
   },
@@ -1480,9 +1648,9 @@ function buildFighter(colors) {
   const fall = new THREE.Group();           // KO fall rotation
   group.add(fall); scene.add(group);
 
-  // subtle floor marker so the fighter reads instantly against the dirt
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.46, 40),
-    new THREE.MeshBasicMaterial({ color: colors.ring || 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+  // subtle floor marker so the fighter reads cleanly without breaking realism
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.44, 40),
+    new THREE.MeshBasicMaterial({ color: colors.ring || 0x22d3ee, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.015; group.add(ring);
 
   const rig = { group, fall, ring, ikGrip: new THREE.Vector3() };
@@ -1495,15 +1663,19 @@ function buildFighter(colors) {
   rig.blob = blob;
 
   /* ---------------- materials ---------------- */
+  const weaveBump = makeBumpTexture('weave', 3, 3);
   const skin = new THREE.MeshStandardMaterial({ color: colors.skin, roughness: 0.62, metalness: 0.0 });
   const skinShadow = new THREE.MeshStandardMaterial({ color: colors.skin, roughness: 0.7, metalness: 0.0 });
   skinShadow.color.multiplyScalar(0.86);
   const hair = new THREE.MeshStandardMaterial({ color: colors.hair || 0x14100e, roughness: 0.78 });
-  const kimono = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.kimono), 2), roughness: 0.95 });
-  const hakama = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.hakama || colors.kimono), 3), roughness: 0.96 });
-  const obi = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.obi || 0xb08d3f), 2), roughness: 0.9 });
+  const kimono = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.kimono), 2), bumpMap: weaveBump, bumpScale: 0.012, roughness: 0.95 });
+  const hakama = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.hakama || colors.kimono), 3), bumpMap: weaveBump, bumpScale: 0.014, roughness: 0.96 });
+  const obi = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.obi || 0xb08d3f), 2), bumpMap: weaveBump, bumpScale: 0.01, roughness: 0.9 });
   const leather = new THREE.MeshStandardMaterial({ color: 0x2a1d15, roughness: 0.8 });
   const steel = new THREE.MeshStandardMaterial({ color: 0xd3dbe4, roughness: 0.14, metalness: 1.0 });
+  const bladeEdgeMat = new THREE.MeshStandardMaterial({ color: 0xeef3f8, roughness: 0.06, metalness: 1.0 });
+  rig.bladeMat = steel;
+  rig.edgeMat = bladeEdgeMat;
   const iron = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.45, metalness: 0.85 });
   const gold = new THREE.MeshStandardMaterial({ color: 0xd7a93a, roughness: 0.3, metalness: 0.9 });
   const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf6f1ea, roughness: 0.35 });
@@ -1665,8 +1837,7 @@ function buildFighter(colors) {
     bladePivot.add(seg);
     const len = 0.09, w = 0.028 - i * 0.0015;
     seg.add(at(seg, new THREE.BoxGeometry(len, 0.01, w), steel, len / 2, 0, 0));
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(len, 0.005, 0.0035),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.04, metalness: 1, emissive: 0xb8e4ff, emissiveIntensity: 0.22 }));
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(len, 0.005, 0.0035), bladeEdgeMat);
     edge.position.set(len / 2, 0.007, w / 2 - 0.002); seg.add(edge);
     bladePivot = seg;
   }
@@ -1733,8 +1904,8 @@ function buildFighter(colors) {
 
   /* ---------------- wound decal ---------------- */
   const wound = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26),
-    new THREE.MeshBasicMaterial({ map: bloodStainTexture(), transparent: true, opacity: 0.95,
-      depthWrite: false, side: THREE.DoubleSide }));
+    new THREE.MeshStandardMaterial({ map: bloodStainTexture(), transparent: true, opacity: 0.95,
+      depthWrite: false, side: THREE.DoubleSide, roughness: 0.25, metalness: 0.08 }));
   wound.position.set(0.137, 0.29, 0.01); wound.rotation.y = Math.PI / 2; wound.scale.setScalar(0.001);
   wound.userData.homeY = 0.29;                       // decal slides to where the blade landed
   torso.add(wound); rig.wound = wound;
@@ -1840,9 +2011,20 @@ class Fighter {
     this.prevTip = new THREE.Vector3(); this.curTip = new THREE.Vector3();
     this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.bladeVel = new THREE.Vector3(); this.bladeSpeed = 0; this.tipInit = false;
+    this.bladeBlood = 0;
     this.rig = webglOK ? buildFighter(colors) : null;
     this.ext = null;
     this.syncRig();
+  }
+  stainBlade(amt) {
+    if (!bloodOn) return;
+    this.bladeBlood = clamp((this.bladeBlood || 0) + (amt || 0.28), 0, 1);
+    if (this.rig && this.rig.edgeMat) {
+      this.rig.edgeMat.color.setRGB(lerp(0.93, 0.45, this.bladeBlood), lerp(0.95, 0.06, this.bladeBlood), lerp(0.97, 0.06, this.bladeBlood));
+    }
+    if (this.rig && this.rig.bladeMat) {
+      this.rig.bladeMat.color.setRGB(lerp(0.83, 0.48, this.bladeBlood * 0.6), lerp(0.86, 0.14, this.bladeBlood * 0.6), lerp(0.89, 0.14, this.bladeBlood * 0.6));
+    }
   }
   syncRig() {
     if (this.ext) { this.ext.update(0, this); return; }
@@ -1882,6 +2064,9 @@ class Fighter {
     this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0; this.drawT = 0;
     this.mv = 0; this.sp = newSprings();
     this.trailPts.length = 0; this.bladeSpeed = 0; this.tipInit = false; this.bladeVel.set(0, 0, 0);
+    this.bladeBlood = 0;
+    if (this.rig && this.rig.edgeMat) this.rig.edgeMat.color.setHex(0xeef3f8).convertSRGBToLinear();
+    if (this.rig && this.rig.bladeMat) this.rig.bladeMat.color.setHex(0xd3dbe4).convertSRGBToLinear();
     this.zone = null;
     returnSword(this.rig);
     if (this.rig) { this.rig.fall.position.y = 0; this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
@@ -2054,6 +2239,9 @@ class Fighter {
     if (this.dead) return { result: 'none' };
     atk = atk || ATTACKS.light1;
     const wp = new THREE.Vector3(); this.woundPos(wp);
+    const sx = atk.contactX !== undefined ? atk.contactX : wp.x;
+    const sy = atk.contactY !== undefined ? atk.contactY : wp.y;
+    const sz = wp.z;
     if (this.invulnT > 0) { Sound.whiff(); return { result: 'dodged', dmg: 0 }; }
     const height = atk.height || 'mid';
     // high guard stops high + mid; low guard stops low + mid
@@ -2067,7 +2255,7 @@ class Fighter {
         // GUARD BREAK — the arms give way and the body is wide open
         this.blocking = false; this.state = 'stagger'; this.stateT = 0; this.staggerT = 0.75;
         this.vx = attacker.facing * 3.4;
-        Sound.guardBreak(); spawnSparks(wp.x, wp.y, wp.z, 34);
+        Sound.guardBreak(sx); spawnSparks(sx, sy, sz, 34);
         Game.shake(0.16); Game.hitstop(0.1);
         // counted once, by the attacker in Fighter.update - see there
         showCombo('GUARD BREAK!', '#f43f5e');
@@ -2077,7 +2265,7 @@ class Fighter {
       attacker.sp.lean.v -= parried ? 3.5 : 1.2;
       if (parried) {
         // PERFECT PARRY — the attacker is thrown off balance, you get a free window
-        Sound.parry(); spawnSparks(wp.x, wp.y, wp.z, 26);
+        Sound.parry(sx); spawnSparks(sx, sy, sz, 26);
         attacker.state = 'stagger'; attacker.stateT = 0; attacker.staggerT = 0.5;
         attacker.vx = attacker.facing * -2.0; attacker.atk = null; attacker.blocking = false;
         Game.shake(0.07); Game.hitstop(0.11);
@@ -2087,7 +2275,7 @@ class Fighter {
         showCombo('PERFECT PARRY — COUNTER!', '#fbbf24');
         return { result: 'parry', dmg: 0 };
       }
-      Sound.clang(); spawnSparks(wp.x, wp.y, wp.z, 12);
+      Sound.clang(sx); spawnSparks(sx, sy, sz, 12);
       Game.shake(0.04); Game.hitstop(0.04);
       this.blockShakeT = 0.2;                 // the blade rings against the blow
       // a blocked heavy still hurts: guards wear down under committed blows
@@ -2123,7 +2311,8 @@ class Fighter {
       impactFlash.classList.remove('on'); void impactFlash.offsetWidth; impactFlash.classList.add('on');
     }
     const heavyHit = atk.poise >= 3 || zone === 'head';
-    if (heavyHit) Sound.bloodHeavy(); else Sound.bloodHit();
+    if (heavyHit) Sound.bloodHeavy(sx); else Sound.bloodHit(sx);
+    if (attacker && attacker.stainBlade) attacker.stainBlade(heavyHit ? 0.34 : 0.2);
     floatDamage(this.x, this.contactY || 1.2, dmg, zone === 'head' ? 'head' : '');
     const bloodN = Math.round((atk.poise >= 3 ? 62 : 38) * (zone === 'head' ? 1.3 : (zone === 'legs' ? 0.7 : 1)));
     spawnBlood(wp.x, wp.y, wp.z, attacker.facing, bloodN, atk.poise >= 3 ? 5 : 3.6);
@@ -2196,6 +2385,23 @@ class Fighter {
           spawnP(tp.x, tp.y, tp.z, rand(-0.3, 0.3), rand(-0.5, 0.2), rand(-0.3, 0.3), 0.32, 0.55, 0.05, 0.04, true);
         }
         if (t >= a.hit[0] && t <= a.hit[1] && !this.hasHit && !opp.dead) {
+          // mutual blade-on-blade clash when both swords sweep across each other
+          const oa = opp.atk;
+          if (opp.state === 'attack' && oa && !opp.hasHit && opp.stateT >= oa.hit[0] && opp.stateT <= oa.hit[1] &&
+              this.bladeNodes() && opp.bladeNodes() &&
+              segSegDist(this.curHilt, this.curTip, opp.curHilt, opp.curTip) < 0.28) {
+            const cx = (this.curTip.x + opp.curTip.x) * 0.5;
+            const cy = (this.curTip.y + opp.curTip.y) * 0.5;
+            const cz = (this.curTip.z + opp.curTip.z) * 0.5;
+            this.hasHit = true; opp.hasHit = true;
+            this.vx = -this.facing * 2.2; opp.vx = -opp.facing * 2.2;
+            this.sp.lean.v -= 2.2; opp.sp.lean.v -= 2.2;
+            this.blockShakeT = 0.24; opp.blockShakeT = 0.24;
+            Sound.parry(cx); spawnSparks(cx, cy, cz, 28);
+            Game.shake(0.08); Game.hitstop(0.08);
+            showCombo('BLADE CLASH!', '#e2e8f0');
+            break;
+          }
           const contact = this.bladeContact(opp);
           const spd = this.bladeSpeed || 0;
           const power = this.cutPower(contact);
@@ -2204,8 +2410,9 @@ class Fighter {
             this.hasHit = true;
             const countering = this.counterT > 0;
             const dmg = rand(a.dmg[0], a.dmg[1]) * (countering ? 1.6 : 1) * power;
+            const contactX = lerp(this.curHilt.x, this.curTip.x, contact.tipF || 0.7);
             const hitInfo = Object.assign({}, a, {
-              zone: contact.zone, tip: contact.tipF, speed: spd, contactY: contact.y,
+              zone: contact.zone, tip: contact.tipF, speed: spd, contactX: contactX, contactY: contact.y,
               dirX: Math.sign(this.bladeVel.x) || this.facing
             });
             if (countering) Object.assign(hitInfo, { guardBreak: true, poise: 3 });
@@ -3129,13 +3336,24 @@ function poseFighter(f, t, dt) {
     shRz = 1.25; shLz = 0.45; elLz = 1.1;
     torX = 0.1; hipY = 0.95; skirtX = 0.12;
   } else if (f.state === 'block') {
-    // high two-handed guard, weight on the back foot
-    shRz = 1.62; shRx = -0.3; elRz = 0.95;
-    shLz = 1.42; shLx = -0.28; elLz = 1.15;
-    hipY = 0.9; hipTwist = -0.12;
-    legRz = 0.3; legLz = -0.34; kneeRz = -0.34; kneeLz = -0.28;
-    legRx = 0.09; legLx = -0.09;
-    torY = 0.16; torX = -0.02; torZ = -0.05; headX = 0.06;
+    if (f.guard === 'low') {
+      // low diagonal guard: drop the hips and angle the blade across the legs
+      shRz = 1.98; shRx = 0.22; elRz = 0.62; wristZ = -0.35;
+      shLz = 1.56; shLx = 0.16; elLz = 0.85;
+      hipY = 0.78; hipTwist = -0.18;
+      legRz = 0.48; legLz = -0.44; kneeRz = -0.68; kneeLz = -0.58;
+      legRx = 0.1; legLx = -0.1;
+      torY = 0.2; torX = 0.14; torZ = -0.06; headX = 0.12;
+      skirtX = 0.1;
+    } else {
+      // high two-handed guard, weight on the back foot
+      shRz = 1.62; shRx = -0.3; elRz = 0.95;
+      shLz = 1.42; shLx = -0.28; elLz = 1.15;
+      hipY = 0.9; hipTwist = -0.12;
+      legRz = 0.3; legLz = -0.34; kneeRz = -0.34; kneeLz = -0.28;
+      legRx = 0.09; legLx = -0.09;
+      torY = 0.16; torX = -0.02; torZ = -0.05; headX = 0.06;
+    }
   } else if (f.state === 'attack') {
     const a = f.atk || ATTACKS.light1;
     const at = f.stateT;
@@ -3595,6 +3813,14 @@ function loop(now) {
   updatePetals(now, dt);
   updateEmbers(dt, now);
   Weather.update(dt, now);
+  if (scene.userData.clouds) {
+    const breeze = (Weather.wind || 0.5) * (Weather.gust || 1);
+    for (let i = 0; i < scene.userData.clouds.length; i++) {
+      const cl = scene.userData.clouds[i];
+      cl.position.x += (cl.userData.drift || 0.4) * breeze * dt;
+      if (cl.position.x > 82) cl.position.x = -82;
+    }
+  }
 
   // Home page / match over: slow cinematic drift across the dojo
   if (Game.mode === 'menu' || Game.mode === 'over') {
