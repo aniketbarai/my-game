@@ -1187,7 +1187,9 @@ function buildFighter(colors) {
 
   const mk = (geo, m) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = true; return mesh; };
   const at = (parent, geo, m, x, y, z) => { const mesh = mk(geo, m); mesh.position.set(x, y, z); parent.add(mesh); return mesh; };
-  const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg || 22);
+  // points must run bottom-to-top, or the surface faces inward and renders inside-out
+  const lathe = (pts, seg) => new THREE.LatheGeometry(
+    (pts[0][1] > pts[pts.length - 1][1] ? pts.slice().reverse() : pts).map(p => new THREE.Vector2(p[0], p[1])), seg || 22);
 
   /* ---------------- pelvis + hakama ---------------- */
   const hips = new THREE.Group(); hips.position.y = 0.95; fall.add(hips); rig.hips = hips;
@@ -1199,14 +1201,6 @@ function buildFighter(colors) {
   const skirt = new THREE.Group(); hips.add(skirt); rig.skirt = skirt;
   const skirtMesh = mk(lathe([[0.185, 0.04], [0.215, -0.1], [0.25, -0.26], [0.275, -0.4]], 26), hakama);
   skirtMesh.scale.set(0.78, 1, 1.06); skirt.add(skirtMesh);
-  // pleats
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.2;
-    const pleat = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.42, 0.012), hakama);
-    pleat.position.set(Math.cos(a) * 0.235, -0.2, Math.sin(a) * 0.235);
-    pleat.rotation.y = -a; skirt.add(pleat);
-  }
-
   // obi (sash) with knot at the back
   const sash = mk(lathe([[0.17, 0.0], [0.178, 0.05], [0.172, 0.11]], 24), obi);
   sash.scale.set(0.72, 1, 1.04); sash.position.y = 0.14; hips.add(sash);
@@ -1228,6 +1222,15 @@ function buildFighter(colors) {
   });
   const collarBand = mk(new THREE.CylinderGeometry(0.075, 0.08, 0.05, 18, 1, true), obi);
   collarBand.position.y = 0.45; collarBand.scale.set(0.8, 1, 1.1); torso.add(collarBand);
+
+  // kataginu: the stiff winged vest that gives a samurai his outline
+  [-1, 1].forEach(s => {
+    const wing = mk(new THREE.CylinderGeometry(0.05, 0.11, 0.17, 4, 1), hakama);
+    wing.scale.set(1.15, 1, 0.55);
+    wing.position.set(0, 0.405, s * 0.19);
+    wing.rotation.set(s * 1.2, Math.PI / 4, 0);
+    torso.add(wing);
+  });
 
   /* ---------------- head ---------------- */
   const head = new THREE.Group(); head.position.y = 0.52; torso.add(head); rig.head = head;
@@ -1266,14 +1269,14 @@ function buildFighter(colors) {
 
   // hair: cap + chonmage topknot
   const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.103, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hair);
-  hairCap.scale.set(0.97, 1.04, 0.93); hairCap.position.set(0.002, 0.086, 0); head.add(hairCap);
+  hairCap.scale.set(0.97, 1.04, 0.93); hairCap.position.set(-0.008, 0.09, 0); hairCap.rotation.z = 0.5; head.add(hairCap);
   const topknot = mk(new THREE.CylinderGeometry(0.018, 0.024, 0.07, 10), hair);
   topknot.position.set(-0.03, 0.185, 0); topknot.rotation.z = 0.5; head.add(topknot);
   const topknotEnd = mk(new THREE.SphereGeometry(0.022, 10, 8), hair);
   topknotEnd.position.set(-0.055, 0.2, 0); head.add(topknotEnd);
   const headband = new THREE.Mesh(new THREE.TorusGeometry(0.099, 0.0085, 8, 24), obi);
   headband.rotation.x = Math.PI / 2;
-  headband.position.set(0.004, 0.128, 0); headband.scale.set(1, 0.9, 1); head.add(headband);
+  headband.position.set(0.004, 0.142, 0); headband.scale.set(1, 0.9, 1); head.add(headband);
 
   /* ---------------- arms ---------------- */
   function arm(side) {
@@ -1281,15 +1284,21 @@ function buildFighter(colors) {
     const deltoid = mk(new THREE.SphereGeometry(0.062, 14, 12), kimono);
     deltoid.scale.set(0.95, 0.9, 1); sh.add(deltoid);
     // kimono sleeve (wide, hangs from the shoulder)
-    const sleeve = mk(lathe([[0.062, 0], [0.075, -0.1], [0.082, -0.22], [0.07, -0.3]], 16), kimono);
+    const sleeve = mk(lathe([[0.064, 0.01], [0.074, -0.1], [0.072, -0.22], [0.056, -0.3]], 18), kimono);
     sleeve.scale.set(0.9, 1, 1); sh.add(sleeve);
     const upper = mk(new THREE.CylinderGeometry(0.047, 0.041, 0.28, 12), skin);
     upper.position.y = -0.15; sh.add(upper);
+
+    const sode = new THREE.Group(); sode.position.y = -0.17; sh.add(sode);
+    const drape = mk(lathe([[0.05, 0.03], [0.068, -0.07], [0.06, -0.15], [0.004, -0.17]], 16), kimono);
+    drape.scale.set(0.9, 1, 0.6); sode.add(drape);
 
     const el = new THREE.Group(); el.position.y = -0.3; sh.add(el);
     const elbow = mk(new THREE.SphereGeometry(0.042, 12, 10), skin); el.add(elbow);
     const fore = mk(lathe([[0.045, 0.02], [0.049, -0.06], [0.036, -0.2], [0.031, -0.26]], 14), skin);
     el.add(fore);
+    const tekko = mk(new THREE.CylinderGeometry(0.043, 0.037, 0.13, 14), leather);
+    tekko.position.y = -0.18; el.add(tekko);
 
     const hand = new THREE.Group(); hand.position.y = -0.275; el.add(hand);
     const palm = mk(new THREE.BoxGeometry(0.085, 0.075, 0.028), skin); hand.add(palm);
@@ -1301,10 +1310,11 @@ function buildFighter(colors) {
     }
     const thumb = mk(new THREE.BoxGeometry(0.04, 0.022, 0.02), skin);
     thumb.position.set(0.03, -0.012, -0.038); thumb.rotation.z = 0.4; hand.add(thumb);
-    return { sh, el, hand };
+    return { sh, el, hand, sode };
   }
   const armR = arm(1), armL = arm(-1);
   rig.shR = armR.sh; rig.elR = armR.el; rig.handR = armR.hand;
+  rig.sodeR = armR.sode; rig.sodeL = armL.sode;
   rig.shL = armL.sh; rig.elL = armL.el; rig.handL = armL.hand;
 
   /* ---------------- katana ---------------- */
@@ -1368,24 +1378,26 @@ function buildFighter(colors) {
   /* ---------------- legs ---------------- */
   function leg(side) {
     const hip = new THREE.Group(); hip.position.set(0, -0.07, side * 0.095); hips.add(hip);
-    const thigh = mk(lathe([[0.075, 0.02], [0.088, -0.1], [0.08, -0.26], [0.066, -0.42]], 16), hakama);
+    const thigh = mk(lathe([[0.084, 0.03], [0.106, -0.12], [0.104, -0.28], [0.092, -0.47]], 14), hakama);
     hip.add(thigh);
 
     const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee);
-    const kneeCap = mk(new THREE.SphereGeometry(0.058, 12, 10), hakama); knee.add(kneeCap);
-    const shin = mk(lathe([[0.062, -0.02], [0.07, -0.12], [0.05, -0.3], [0.038, -0.4]], 16), hakama);
+    const kneeCap = mk(new THREE.SphereGeometry(0.075, 14, 12), hakama); knee.add(kneeCap);
+    const shin = mk(lathe([[0.09, 0.01], [0.096, -0.12], [0.108, -0.25], [0.114, -0.33], [0.04, -0.34], [0.038, -0.41]], 14), hakama);
     knee.add(shin);
-    // tabi + waraji sandal
-    const foot = mk(new THREE.BoxGeometry(0.2, 0.055, 0.085), leather);
-    foot.position.set(0.05, -0.415, 0); knee.add(foot);
-    const toe = mk(new THREE.BoxGeometry(0.06, 0.04, 0.078), leather);
-    toe.position.set(0.165, -0.42, 0); knee.add(toe);
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.088), obi);
-    strap.position.set(0.1, -0.392, 0); knee.add(strap);
-    return { hip, knee, foot, toe };
+    // tabi + waraji sandal on an ankle joint, so the sole can stay flat
+    const ankle = new THREE.Group(); ankle.position.y = -0.39; knee.add(ankle);
+    const foot = mk(new THREE.BoxGeometry(0.17, 0.052, 0.088), leather);
+    foot.position.set(0.045, -0.025, 0); ankle.add(foot);
+    const toe = mk(new THREE.SphereGeometry(0.044, 12, 8), leather);
+    toe.scale.set(1.1, 0.55, 1); toe.position.set(0.13, -0.028, 0); ankle.add(toe);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.09), obi);
+    strap.position.set(0.085, 0.004, 0); ankle.add(strap);
+    return { hip, knee, foot, toe, ankle };
   }
   const legR = leg(1), legL = leg(-1);
   rig.legR = legR.hip; rig.kneeR = legR.knee; rig.legL = legL.hip; rig.kneeL = legL.knee;
+  rig.ankleR = legR.ankle; rig.ankleL = legL.ankle;
   rig.footR = legR.foot; rig.footL = legL.foot; rig.toeR = legR.toe; rig.toeL = legL.toe;
 
   /* ---------------- blade arc (whoosh) ---------------- */
@@ -1472,6 +1484,17 @@ function segSegDist(p1, q1, p2, q2) {
   return d1.length();
 }
 
+/* damped spring: overshoots and settles the way a real mass does */
+function spring(s, target, stiff, damp, dt) {
+  s.v += ((target - s.x) * stiff - s.v * damp) * dt;
+  s.x += s.v * dt;
+  return s.x;
+}
+function newSprings() {
+  return { lean: { x: 0, v: 0 }, side: { x: 0, v: 0 }, neck: { x: 0, v: 0 },
+    cloth: { x: 0, v: 0 }, drapeR: { x: 0, v: 0 }, drapeL: { x: 0, v: 0 }, fall: { x: 0, v: 0 } };
+}
+
 class Fighter {
   constructor(x, facing, colors, name) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
@@ -1488,6 +1511,7 @@ class Fighter {
     this.counterT = 0; this.exhaustT = 0; this.stepPhase = 0;
     this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0;
     this.drawT = 0; this.eyeYaw = 0; this.eyePitch = 0;
+    this.mv = 0; this.sp = newSprings();
     this.prevTip = new THREE.Vector3(); this.curTip = new THREE.Vector3();
     this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.bladeVel = new THREE.Vector3(); this.bladeSpeed = 0; this.tipInit = false;
@@ -1508,6 +1532,7 @@ class Fighter {
     this.landT = 0; this.flashT = 0; this.atk = null; this.comboStep = 0; this.buffer = null; this.bufferT = 0;
     this.staggerT = 0; this.dodgeT = 0; this.invulnT = 0; this.counterT = 0; this.exhaustT = 0;
     this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0; this.drawT = 0;
+    this.mv = 0; this.sp = newSprings();
     this.trailPts.length = 0; this.bladeSpeed = 0; this.tipInit = false; this.bladeVel.set(0, 0, 0);
     this.zone = null;
     if (this.rig) { this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
@@ -1673,6 +1698,8 @@ class Fighter {
         showCombo('GUARD BREAK!', '#f43f5e');
         return { result: 'guardbreak', dmg: 0 };
       }
+      this.sp.lean.v -= atk.guardBreak ? 3 : 1.6;
+      attacker.sp.lean.v -= parried ? 3.5 : 1.2;
       if (parried) {
         // PERFECT PARRY — the attacker is thrown off balance, you get a free window
         Sound.parry(); spawnSparks(wp.x, wp.y, wp.z, 26);
@@ -1707,6 +1734,10 @@ class Fighter {
     this.vx = (atk.dirX === undefined ? attacker.facing : atk.dirX) * (atk.poise >= 3 ? 4.2 : 2.6);
     if (!this.onGround) this.vy = 2;
     this.flashT = 0.16;
+    const force = atk.poise >= 3 ? 1.6 : 1;
+    this.sp.lean.v -= (zone === 'legs' ? -2 : 3.2) * force;
+    this.sp.side.v += 2.2 * force;
+    this.sp.neck.v -= (zone === 'head' ? 9 : 4) * force;
     if (this.rig && this.rig.flashMats) {
       for (let i = 0; i < this.rig.flashMats.length; i++) this.rig.flashMats[i].emissive.setRGB(0.55, 0.06, 0.04);
     }
@@ -1730,7 +1761,7 @@ class Fighter {
     Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
     if (attacker.combo >= 2) showCombo(attacker.combo + ' HIT COMBO', '#22d3ee');
     if (this.hp <= 0) {
-      this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
+      this.sp.fall.v = 3; this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
       Sound.ko(); Game.shake(0.22);
       startCinematic('ko', this.x);
       spawnBlood(this.x, 1.0, 0, attacker.facing, 130, 6);
@@ -1831,7 +1862,13 @@ class Fighter {
       case 'victory':
         if (this.stateT > 2.2) { this.state = 'idle'; this.stateT = 0; }
         break;
-      case 'ko': this.koRot = clamp(this.koRot + dt * 4.4, 0, Math.PI / 2 - 0.08); break;
+      case 'ko': {
+        const f = this.sp.fall, floor = Math.PI / 2 - 0.08;
+        f.v += (2 + 14 * Math.sin(this.koRot)) * dt;          // topples faster as it tips
+        this.koRot += f.v * dt;
+        if (this.koRot >= floor) { this.koRot = floor; f.v = f.v > 1.2 ? -f.v * 0.22 : 0; }
+        break;
+      }
     }
 
     // footsteps
@@ -1844,6 +1881,7 @@ class Fighter {
     if (!this.onGround || this.y > 0) {
       this.vy -= 20 * dt; this.y += this.vy * dt;
       if (this.y <= 0) {
+        this.sp.lean.v += Math.min(2.5, -this.vy * 0.3); this.sp.cloth.v += 3;
         this.y = 0; this.vy = 0; this.onGround = true; this.landT = 0.22;
         for (let i = 0; i < 10; i++) {
           spawnP(this.x + rand(-0.18, 0.18), 0.03, rand(-0.16, 0.16),
@@ -1853,7 +1891,10 @@ class Fighter {
         if (this.state === 'jump') this.state = 'idle';
       }
     }
-    this.x += this.vx * dt;
+    if ((this.state === 'walk' || this.state === 'idle') && this.onGround) {
+      this.mv += (this.vx - this.mv) * Math.min(1, dt * (this.vx ? 14 : 22));
+    } else this.mv = this.vx;
+    this.x += this.mv * dt;
     this.x = clamp(this.x, -8.5, 8.5);
     // ---- gait ----
     // The stride phase advances with the distance actually covered, and the leg
@@ -1861,7 +1902,7 @@ class Fighter {
     // stationary on the ground instead of skating: at 3.4 m/s the phase rate is
     // v / (legLength * amplitude) rad/s, so one step always covers one step.
     if (this.state === 'walk') {
-      const speed = Math.abs(this.vx);
+      const speed = Math.abs(this.mv);
       if (speed > 0.05) {
         // one stride (2 * AX metres per step) per phase cycle keeps feet planted
         const omega = (Math.PI * speed) / (2 * GAIT.AX);
@@ -2685,6 +2726,15 @@ function poseFighter(f, t, dt) {
     }
   }
 
+  /* ---------- spring-driven follow-through ---------- */
+  const h = Math.min(dt, 1 / 60);
+  const lean = spring(f.sp.lean, 0, 120, 13, h);
+  const sideS = spring(f.sp.side, 0, 110, 11, h);
+  const neckS = spring(f.sp.neck, 0, 160, 12, h);
+  torX += clamp(lean, -0.3, 0.3); torZ -= clamp(lean * 0.6, -0.2, 0.2);
+  torY += clamp(sideS, -0.2, 0.2);
+  headX += clamp(neckS, -0.45, 0.45);
+
   /* ---------- drive the skeleton ---------- */
   const HIP_LIFT = 0.045;   // soles sit exactly on the ground plane
   r.hips.position.y = lerp(r.hips.position.y, hipY + HIP_LIFT, k);
@@ -2741,7 +2791,19 @@ function poseFighter(f, t, dt) {
   r.kneeR.rotation.z = lerp(r.kneeR.rotation.z, kneeRz, kLeg);
   r.kneeL.rotation.z = lerp(r.kneeL.rotation.z, kneeLz, kLeg);
 
-  r.skirt.rotation.x = lerp(r.skirt.rotation.x, skirtX, Math.min(1, dt * 9));
+  // hakama and sleeves swing on their own springs, lagging behind the body
+  r.skirt.rotation.x = spring(f.sp.cloth, skirtX, 90, 7, h);
+  r.skirt.rotation.z = clamp(-(f.mv || 0) * f.facing * 0.05 + f.sp.lean.v * 0.02, -0.22, 0.22);
+  if (r.sodeR) {
+    r.sodeR.rotation.z = spring(f.sp.drapeR, -r.shR.rotation.z * 0.75, 110, 8, h);
+    r.sodeL.rotation.z = spring(f.sp.drapeL, -r.shL.rotation.z * 0.75, 110, 8, h);
+  }
+  // soles stay parallel to the ground while the foot bears weight
+  if (r.ankleR) {
+    const grounded = f.onGround && f.state !== 'ko';
+    r.ankleR.rotation.z = grounded ? -(r.legR.rotation.z + r.kneeR.rotation.z) : 0.2;
+    r.ankleL.rotation.z = grounded ? -(r.legL.rotation.z + r.kneeL.rotation.z) : 0.2;
+  }
   r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
   r.sword.rotation.z = lerp(r.sword.rotation.z, wristZ, f.state === 'attack' ? kAtk : Math.min(1, dt * 20));
 
