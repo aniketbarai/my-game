@@ -2685,6 +2685,7 @@ function updateWins() {
   $('eWins').textContent = '○'.repeat(Math.max(0, 2 - Game.eWins)) + '●'.repeat(Game.eWins);
 }
 function startMatch() {
+  if (MobileGate.isUp()) return;      // the gate is a wall, not a suggestion
   Sound.ensure(); Sound.click();
   clearTimeout(roundFightT); clearTimeout(roundNextT);   // no stale round from the last match
   if (!DIFFS[Game.diff]) Game.diff = 'normal';        // never build an AI from a missing preset
@@ -2889,6 +2890,20 @@ $('btnSound').addEventListener('click', () => {
   if (Sound.ctx) { try { Sound.muted ? Sound.ctx.suspend() : Sound.ctx.resume(); } catch (e) {} }
   if (!Sound.muted) { Sound.ensure(); Sound.click(); }
 });
+/* ---- desktop-only gate: copy the link, or step past it ---- */
+const btnGateCopy = $('btnGateCopy');
+if (btnGateCopy) btnGateCopy.addEventListener('click', () => {
+  const url = (typeof location !== 'undefined' && location.href) || 'https://agamez.vercel.app/';
+  const done = () => { btnGateCopy.textContent = '✓ Link copied'; btnGateCopy.classList.add('done'); };
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done, () => { btnGateCopy.textContent = url; });
+  } else {
+    btnGateCopy.textContent = url;      // no clipboard API: show it so it can be selected
+  }
+});
+const btnGateBypass = $('btnGateBypass');
+if (btnGateBypass) btnGateBypass.addEventListener('click', () => { Sound.ensure(); MobileGate.bypass(); });
+
 function showStats() {
   const rec = store.get('bladeDuel', { w: 0, l: 0 });
   if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
@@ -3501,8 +3516,29 @@ function updateCinematic(dt) {
   cinematic.t += dt;                       // dt here is real time, not slowed time
   if (cinematic.t >= cinematic.dur) { cinematic = null; Game.timeScale = 1; }
 }
+/* ================= Desktop-only gate =================
+   The duel needs a keyboard and a mouse, so phones and tablets get a card
+   instead of the arena. While the gate is up the render loop does no work at
+   all - no WebGL, no audio scheduling, no battery burn. */
+const MobileGate = {
+  mq: (typeof window.matchMedia === 'function')
+    ? window.matchMedia('(pointer: coarse) and (max-width: 1100px)')
+    : { matches: false },
+  bypassed: false,
+  isUp() { return !this.bypassed && !!(this.mq && this.mq.matches); },
+  bypass() {
+    this.bypassed = true;
+    const g = $('mobileGate'); if (g) g.classList.add('hidden');
+  }
+};
+/* ?gate=1 shows the phone card on a desktop, so it can be checked in a browser */
+if (typeof location !== 'undefined' && /[?&]gate=1\b/.test(location.search || '')) {
+  const gEl = $('mobileGate'); if (gEl) gEl.classList.add('force');
+}
+
 function loop(now) {
   requestAnimationFrame(loop);
+  if (MobileGate.isUp()) return;      // phones/tablets: no rendering at all
   if (!webglOK) return;
   let dt = Math.min(0.033, Math.max(0, (now - last) / 1000)); last = now; // never negative/huge
   const realDt = dt;

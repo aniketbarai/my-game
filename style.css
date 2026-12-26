@@ -525,3 +525,176 @@ button:focus-visible,.diff-btn:focus-visible{outline:2px solid var(--cyan);outli
 
 /* ================= BRAND: THE LAST WAR ================= */
 .brand-mark { vertical-align: -5px; margin-right: 7px; border-radius: 4px; }
+
+/* ================= MOBILE GATE =================
+   This game is desktop-only: a katana duel needs a keyboard and a mouse.
+   Phones and tablets get a card instead of the arena - and game.js skips the
+   whole render loop while it is up, so a phone never pays for WebGL work. */
+.mobile-gate{
+  display:none;                       /* only ever on by the media query below */
+  position:fixed; inset:0; z-index:100;
+  align-items:center; justify-content:center;
+  padding:calc(18px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom));
+  overflow:hidden;
+  background:
+    radial-gradient(120% 80% at 50% 8%, rgba(190,18,60,.30) 0%, rgba(190,18,60,0) 60%),
+    radial-gradient(90% 60% at 50% 108%, rgba(120,20,60,.22) 0%, rgba(0,0,0,0) 70%),
+    linear-gradient(180deg,#0a0810 0%,#08060d 55%,#0b060c 100%);
+}
+.mobile-gate::after{                 /* faint tatami grid, keeps the card from floating */
+  content:""; position:absolute; inset:0; pointer-events:none; opacity:.35;
+  background-image:
+    linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+  background-size:34px 34px;
+  mask-image:radial-gradient(70% 60% at 50% 40%, #000 0%, transparent 100%);
+  -webkit-mask-image:radial-gradient(70% 60% at 50% 40%, #000 0%, transparent 100%);
+}
+.gate-card{
+  position:relative; z-index:2;
+  width:min(400px,100%); max-height:100%;
+  overflow:auto; overscroll-behavior:contain;      /* safety net only: the card fits normally */
+  scrollbar-width:none; -ms-overflow-style:none;
+  display:flex; flex-direction:column; align-items:center; text-align:center;
+  padding:clamp(18px,5vw,30px) clamp(16px,5vw,26px);
+  border-radius:22px;
+  border:1px solid rgba(255,255,255,.09);
+  background:linear-gradient(180deg, rgba(22,17,32,.9), rgba(8,7,14,.94));
+  box-shadow:0 30px 70px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.07);
+  backdrop-filter:blur(10px);
+  animation:gateIn .5s cubic-bezier(.2,.9,.3,1.05) both;
+}
+@keyframes gateIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+
+.gate-logo{
+  width:clamp(84px,26vw,132px); height:auto; display:block;
+  margin:0 0 4px; pointer-events:none; user-select:none;
+  filter:drop-shadow(0 14px 34px rgba(225,29,72,.42));
+  animation:gateGlow 4.5s ease-in-out infinite;
+}
+@keyframes gateGlow{
+  0%,100%{filter:drop-shadow(0 14px 34px rgba(225,29,72,.36))}
+  50%{filter:drop-shadow(0 14px 46px rgba(244,63,94,.62))}
+}
+.gate-eyebrow{
+  margin:0 0 6px; font-size:10px; font-weight:700; letter-spacing:.3em; text-transform:uppercase;
+  color:#fda4af; display:flex; align-items:center; gap:7px;
+}
+.gate-desk{font-size:13px; letter-spacing:0; filter:grayscale(.2) brightness(1.4);}
+.gate-title{
+  font-family:'Orbitron',sans-serif; font-weight:900; margin:0;
+  font-size:clamp(23px,7.6vw,32px); letter-spacing:.02em; line-height:1;
+  white-space:nowrap; color:#fff; text-shadow:0 6px 26px rgba(0,0,0,.7);
+}
+.gate-title em{font-style:normal; color:#f43f5e; text-shadow:0 0 24px rgba(244,63,94,.6);}
+
+/* a blade flash that sweeps under the title now and then */
+.gate-slash{
+  position:relative; display:block; width:min(240px,80%); height:2px; margin:12px 0 14px;
+  border-radius:2px; overflow:hidden;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent);
+}
+.gate-slash::after{
+  content:""; position:absolute; top:0; left:-40%; width:40%; height:100%;
+  background:linear-gradient(90deg, transparent, #fff 55%, rgba(244,63,94,.9));
+  box-shadow:0 0 12px rgba(255,255,255,.7);
+  animation:gateSlash 3.6s cubic-bezier(.5,0,.5,1) infinite;
+}
+@keyframes gateSlash{
+  0%,55%{left:-45%; opacity:0}
+  62%{opacity:1}
+  85%{left:105%; opacity:1}
+  86%,100%{left:105%; opacity:0}
+}
+
+.gate-lede{
+  margin:0; max-width:30ch; color:#c7d0dc; font-size:13.5px; line-height:1.5;
+}
+.gate-keys{display:flex; gap:6px; margin:16px 0 0;}
+.gate-key{
+  display:flex; flex-direction:column; align-items:center; gap:3px;
+  min-width:42px; padding:6px 8px 5px; border-radius:9px;
+  font-family:'Orbitron',sans-serif; font-size:13px; font-weight:900; color:#f8fafc;
+  border:1px solid rgba(255,255,255,.14);
+  background:linear-gradient(180deg, rgba(255,255,255,.1), rgba(255,255,255,.02));
+  box-shadow:0 2px 0 rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.14);
+}
+.gate-key small{
+  font-family:'Rajdhani',system-ui,sans-serif; font-size:8.5px; font-weight:700;
+  letter-spacing:.12em; text-transform:uppercase; color:#94a3b8;
+}
+.gate-copy{
+  margin:18px 0 0; padding:11px 18px; width:100%; cursor:pointer;
+  font-family:'Rajdhani',system-ui,sans-serif; font-size:13px; font-weight:700;
+  letter-spacing:.1em; text-transform:uppercase; color:#fff; border-radius:11px; border:none;
+  background:linear-gradient(180deg,#e11d48,#9f1239);
+  box-shadow:0 10px 26px rgba(190,18,60,.4), inset 0 1px 0 rgba(255,255,255,.2);
+  transition:filter .15s, transform .12s;
+}
+.gate-copy:active{transform:translateY(1px); filter:brightness(1.08);}
+.gate-copy.done{background:linear-gradient(180deg,#15803d,#14532d); box-shadow:0 10px 26px rgba(21,128,61,.35);}
+.gate-hint{margin:7px 0 0; font-size:10.5px; letter-spacing:.04em; color:#8b97a8;}
+
+.gate-credit{
+  margin:18px 0 0; padding-top:14px; width:100%;
+  border-top:1px solid rgba(255,255,255,.08);
+  font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:#8b97a8;
+}
+.gate-credit b{display:block; margin-top:4px; font-family:'Orbitron',sans-serif; font-size:13px;
+  letter-spacing:.06em; text-transform:none; color:#f1f5f9;}
+.gate-bypass{
+  margin:14px 0 0; padding:6px 4px; background:none; border:none; cursor:pointer;
+  font-size:10px; letter-spacing:.08em; color:#64748b; text-decoration:underline;
+  text-underline-offset:3px; text-decoration-color:rgba(100,116,139,.5);
+}
+.gate-bypass:hover{color:#94a3b8;}
+
+/* embers drifting up the screen */
+.gate-ember{
+  position:absolute; z-index:1; width:3px; height:3px; border-radius:50%;
+  background:#fb7185; box-shadow:0 0 10px 2px rgba(244,63,94,.55);
+  opacity:0; pointer-events:none;
+  animation:gateEmber 9s linear infinite;
+}
+.gate-ember.e1{left:12%; bottom:-6px; animation-delay:0s;   animation-duration:11s;}
+.gate-ember.e2{left:73%; bottom:-6px; animation-delay:2.4s; animation-duration:13s; width:2px; height:2px;}
+.gate-ember.e3{left:38%; bottom:-6px; animation-delay:5s;   animation-duration:10s; width:2px; height:2px;}
+.gate-ember.e4{left:88%; bottom:-6px; animation-delay:7.4s; animation-duration:14s;}
+@keyframes gateEmber{
+  0%{opacity:0; transform:translateY(0) translateX(0)}
+  12%{opacity:.85}
+  60%{opacity:.5}
+  100%{opacity:0; transform:translateY(-88vh) translateX(14px)}
+}
+
+/* the gate itself: touch devices only. A narrow desktop window is NOT blocked. */
+@media (pointer:coarse) and (max-width:1100px){
+  .mobile-gate{display:flex;}
+}
+/* ?gate=1 forces the card on any device, so it can be checked from a desktop */
+.mobile-gate.force{display:flex;}
+/* landscape phones: a short screen, so compress the card instead of scrolling it */
+@media (pointer:coarse) and (max-height:560px){
+  .gate-card{padding:14px 16px; border-radius:18px;}
+  .gate-logo{width:clamp(52px,9vh,74px); margin-bottom:2px;}
+  .gate-eyebrow{font-size:9px; margin-bottom:4px;}
+  .gate-title{font-size:clamp(20px,5.6vh,26px);}
+  .gate-slash{margin:8px 0 9px;}
+  .gate-lede{font-size:12px; max-width:36ch;}
+  .gate-keys{display:none;}
+  .gate-copy{margin-top:12px; padding:9px 14px; font-size:12px;}
+  .gate-hint{margin-top:5px; font-size:9.5px;}
+  .gate-credit{margin-top:10px; padding-top:9px; font-size:9.5px;}
+  .gate-credit b{font-size:12px;}
+  .gate-bypass{margin-top:7px; font-size:9.5px;}
+}
+@media (pointer:coarse) and (max-height:420px){
+  .gate-lede{display:none;}
+  .gate-hint{display:none;}
+  .gate-logo{width:46px;}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .gate-ember, .gate-slash::after, .gate-logo{animation:none;}
+  .gate-ember{display:none;}
+}

@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -1185,6 +1185,42 @@ check('both visible at maximum arena separation',
     /clearTimeout\(roundFightT\); clearTimeout\(roundNextT\)/.test(src) &&
     /Game\.mode !== 'roundEnd'/.test(src));
   T.Game.ai.dummy = false;
+}
+
+
+/* ---------------- 12. desktop-only gate for phones and tablets ---------------- */
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8').replace(/\s+/g, ' ');
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const gate = html.slice(html.indexOf('id="mobileGate"'), html.indexOf('<!-- Top bar -->'));
+
+  check('phones get a desktop-only card instead of the game',
+    /id="mobileGate"/.test(html) && /class="gate-card"/.test(gate) && /Desktop only/i.test(gate));
+  check('the card carries the crest, the game name and the developer credit',
+    /gate-logo[^>]*hero-logo\.png/.test(gate) && /gate-title[^>]*>THE LAST <em>WAR<\/em>/.test(gate) &&
+    /Aniket Barai/.test(gate));
+  check('the card offers the link and a way past it',
+    /id="btnGateCopy"/.test(gate) && /id="btnGateBypass"/.test(gate));
+  check('the gate is only shown on touch devices, never for a narrow desktop window',
+    /@media \(pointer:coarse\) and \(max-width:1100px\)\{ \.mobile-gate\{display:flex/.test(css) &&
+    /\.mobile-gate\{ display:none;/.test(css));
+  check('a phone never pays for rendering while the gate is up',
+    /if \(MobileGate\.isUp\(\)\) return;\s*\/\/ phones/.test(src) && /if \(MobileGate\.isUp\(\)\) return;\s*\/\/ the gate/.test(src));
+  check('the link copy and bypass buttons are wired', /btnGateCopy/.test(src) && /btnGateBypass/.test(src) && /MobileGate\.bypass\(\)/.test(src));
+
+  // the gate logic itself: up on a phone, down after "continue anyway"
+  const onPhone = T.MobileGate.mq.matches;
+  T.MobileGate.mq.matches = true;
+  const upOnPhone = T.MobileGate.isUp();
+  T.MobileGate.bypass();
+  const upAfterBypass = T.MobileGate.isUp();
+  T.MobileGate.mq.matches = onPhone; T.MobileGate.bypassed = false;
+  check('the gate blocks a phone and releases on "continue anyway"', upOnPhone === true && upAfterBypass === false);
+
+  // ?gate=1 previews the card on a desktop
+  check('?gate=1 forces the card so it can be checked from a desktop',
+    /\.mobile-gate\.force\{display:flex/.test(css) && /gate=1/.test(src));
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
