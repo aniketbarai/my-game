@@ -80,9 +80,11 @@
             <div class="controls-grid home-controls">
               <div><kbd>A</kbd><kbd>D</kbd> Move</div>
               <div><kbd>W</kbd> Jump</div>
-              <div><kbd>J</kbd> Attack</div>
-              <div><kbd>K</kbd> Block</div>
-              <div><kbd>L</kbd> Dash strike</div>
+              <div><kbd>J</kbd> Light chain</div>
+              <div><kbd>U</kbd> Heavy attack</div>
+              <div><kbd>K</kbd> Block · <kbd>S</kbd>+<kbd>K</kbd> low</div>
+              <div><kbd>W</kbd>/<kbd>S</kbd>+<kbd>J</kbd> High / low cut</div>
+              <div><kbd>L</kbd> Dash · <kbd>S</kbd>+<kbd>L</kbd> dodge</div>
               <div><kbd>P</kbd> Pause</div>
             </div>
             <p class="stats-line" id="statsLine"></p>
@@ -96,9 +98,12 @@
           <h2>How to Play</h2>
           <ul class="help-list">
             <li><b>Move:</b> A / D or Arrow keys &nbsp;•&nbsp; <b>Jump:</b> W / ↑</li>
-            <li><b>Attack:</b> J — slash with your katana</li>
-            <li><b>Block:</b> Hold K — reduces damage. Tap just before impact to <b>parry</b>!</li>
-            <li><b>Dash Strike:</b> L — lunging attack, costs stamina</li>
+            <li><b>Light chain:</b> J — three cuts in a row, each one different</li>
+            <li><b>Heavy:</b> U — slow, breaks guards</li>
+            <li><b>High / low:</b> W+J overhead (beats a low guard) · S+J sweep (beats a high guard)</li>
+            <li><b>Block:</b> hold K — tap it just before impact for a <b>perfect parry</b>, then counter</li>
+            <li><b>Dash:</b> L · <b>Dodge:</b> S+L — a backstep with brief invulnerability</li>
+            <li>Running out of stamina leaves you <b>exhausted</b> and unable to guard</li>
             <li>Watch your <span class="stamina-dot"></span> stamina — attacks &amp; blocks drain it. Empty = exhausted!</li>
             <li>First to win <b>2 rounds</b> takes the match. Timer KO goes to higher HP.</li>
             <li>⏸ <b>Pause:</b> press P or tap the pause button (top right) — the fight freezes.</li>
@@ -154,12 +159,13 @@
       </div>
       <div class="tc-group">
         <button class="tc-btn attack" data-key="attack">⚔️</button>
+        <button class="tc-btn heavy" data-key="heavy">💥</button>
         <button class="tc-btn block" data-key="block">🛡️</button>
         <button class="tc-btn dash" data-key="dash">💨</button>
       </div>
     </div>
 
-    <p class="footer-hint">Keyboard: A/D move • W jump • J attack • K block • L dash • P pause &nbsp;|&nbsp; Works on mobile too</p>
+    <p class="footer-hint">J light chain &nbsp;·&nbsp; U heavy &nbsp;·&nbsp; W+J overhead &nbsp;·&nbsp; S+J low sweep &nbsp;·&nbsp; K block (S+K low guard) &nbsp;·&nbsp; L dash &nbsp;·&nbsp; S+L dodge &nbsp;·&nbsp; P pause</p>
   </main>
 </div>
 

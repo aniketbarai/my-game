@@ -71,7 +71,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist };';
 eval(src);
 const T = global.__T;
 
@@ -167,7 +167,7 @@ check('fighters stay framed during the fight',
   'height=' + (screenFraction(T.Game.player.rig.group) * 100).toFixed(0) + '% of screen');
 
 /* combat */
-T.Game.ai.d.aggro = 0; T.Game.ai.d.react = 99; T.Game.ai.d.blockChance = 0;
+T.Game.ai.d.aggro = 0; T.Game.ai.d.react = 99; T.Game.ai.d.blockChance = 0; T.Game.ai.plan = 'approach';
 T.Game.player.state = 'idle'; T.Game.player.stateT = 0;
 T.Game.enemy.state = 'idle'; T.Game.enemy.stateT = 0; T.Game.enemy.attackCd = 9; T.Game.enemy.dashCd = 9;
 T.Game.player.x = T.Game.enemy.x - 0.9;
@@ -212,6 +212,89 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   frame(20);
   check('the flash fades out', T.Game.enemy.rig.flashMats[0].emissive.r < 0.03,
     'emissiveR=' + T.Game.enemy.rig.flashMats[0].emissive.r.toFixed(3));
+}
+
+/* ---------------- 3b. combat depth ---------------- */
+{
+  const p = T.Game.player, e = T.Game.enemy;
+  const A = T.ATTACKS;
+  T.Game.ai.d.aggro = 0; T.Game.ai.d.react = 99; T.Game.ai.d.blockChance = 0;
+  p.reset(-0.55, 1); e.reset(0.55, -1); p.stamina = 100; e.hp = 100; e.attackCd = 999;
+
+  // --- light chain: three presses, three different cuts ---
+  p.state = 'idle'; p.stateT = 0; p.attackCd = 0; p.comboStep = 0;
+  const seen = [];
+  p.queueAttack('light'); seen.push(p.atk.key);
+  for (let i = 0; i < 12; i++) { frame(1); e.attackCd = 999; }
+  p.queueAttack('light'); seen.push(p.atk.key);
+  for (let i = 0; i < 12; i++) { frame(1); e.attackCd = 999; }
+  p.queueAttack('light'); seen.push(p.atk.key);
+  frame(2);
+  check('light attack chains into a 3-cut combo', seen.join(',') === 'light1,light2,light3', seen.join(' > '));
+
+  // --- heavy costs more and hits harder ---
+  p.reset(-0.55, 1); e.reset(0.55, -1); e.hp = 100; p.stamina = 100; p.state = 'idle'; p.attackCd = 0;
+  const st0 = p.stamina;
+  p.startAttack('heavy');
+  const heavyCost = st0 - p.stamina;
+  check('heavy attack costs more stamina than a light', heavyCost > 20, 'cost=' + heavyCost.toFixed(0));
+  for (let i = 0; i < 30; i++) { frame(1); e.attackCd = 999; p.x = -0.55; e.x = 0.55; }
+  check('heavy attack lands for more damage', 100 - e.hp >= 18, 'damage=' + (100 - e.hp).toFixed(1));
+
+  // --- blade-swept hit detection: reaches at 1.1 m, whiffs at 1.9 m ---
+  function swingAt(sep) {
+    p.reset(-sep / 2, 1); e.reset(sep / 2, -1); e.hp = 100; p.stamina = 100;
+    p.state = 'idle'; p.stateT = 0; p.attackCd = 0;
+    p.startAttack('light');
+    for (let i = 0; i < 40; i++) { frame(1); e.attackCd = 999; p.x = -sep / 2; e.x = sep / 2; p.vx = 0; e.vx = 0; }
+    return 100 - e.hp;
+  }
+  const nearDmg = swingAt(1.1), farDmg = swingAt(1.9);
+  check('blade actually reaches at 1.1 m', nearDmg > 0, 'damage=' + nearDmg.toFixed(1));
+  check('blade misses cleanly at 1.9 m', farDmg === 0, 'damage=' + farDmg.toFixed(1));
+
+  // --- high/low guard: a guard only stops the attacks it is set to stop ---
+  function guardUnit(atkKind, guard, stamina) {
+    e.reset(0.6, -1); e.hp = 100; e.stamina = stamina === undefined ? 100 : stamina;
+    e.blocking = true; e.guard = guard; e.blockStart = -9; e.state = 'block'; e.counterT = 0;
+    const r = e.takeHit(20, p, A[atkKind]);
+    return { dmg: 100 - e.hp, result: r.result, stamina: e.stamina, state: e.state };
+  }
+  const overVsLow = guardUnit('overhead', 'low');
+  const overVsHigh = guardUnit('overhead', 'high');
+  const lowVsHigh = guardUnit('low', 'high');
+  const swingVsHigh = guardUnit('light1', 'high');
+  check('overhead beats a low guard', overVsLow.result === 'hit' && overVsLow.dmg > 10, 'damage=' + overVsLow.dmg.toFixed(1));
+  check('overhead is stopped by a high guard', overVsHigh.result === 'blocked' && overVsHigh.dmg < 4, 'damage=' + overVsHigh.dmg.toFixed(1));
+  check('low sweep beats a high guard', lowVsHigh.result === 'hit', 'result=' + lowVsHigh.result);
+  check('mid cut is blocked by either guard', swingVsHigh.result === 'blocked', 'result=' + swingVsHigh.result);
+
+  // --- guard break on a heavy while blocking with no stamina left ---
+  const gb = guardUnit('heavy', 'high', 20);
+  check('heavy breaks a drained guard', gb.result === 'guardbreak' && gb.state === 'stagger',
+    'result=' + gb.result + ' stamina=' + gb.stamina.toFixed(0));
+
+  // --- perfect parry opens a counter window on the defender ---
+  p.reset(-0.6, 1); e.reset(0.6, -1); p.hp = 100; e.stamina = 100;
+  e.state = 'idle'; e.blocking = false;
+  e.setBlock(true, 'high'); e.blockStart = T.Game.time;      // blocked this instant = perfect timing
+  const pr = e.takeHit(12, p, A.light1);
+  check('perfect parry staggers the attacker', pr.result === 'parry' && p.state === 'stagger',
+    'result=' + pr.result + ' attacker=' + p.state);
+  check('parry grants a counter window', e.counterT > 0.5, 'counterT=' + e.counterT.toFixed(2));
+
+  // --- dodge i-frames ---
+  e.reset(0.6, -1); e.invulnT = 0.2;
+  const dr = e.takeHit(10, p, A.light1);
+  check('dodge grants invulnerability', dr.result === 'dodged' && e.hp === 100, 'result=' + dr.result);
+
+  // --- blade trail ---
+  p.reset(-1.6, 1); e.reset(1.6, -1); p.state = 'idle'; p.attackCd = 0;
+  let trailOn = false, maxDraw = 0;
+  p.startAttack('light');
+  for (let i = 0; i < 20; i++) { frame(1); e.attackCd = 999; if (p.rig.trail.mesh.visible) trailOn = true;
+    maxDraw = Math.max(maxDraw, p.rig.trail.geo.drawRange.count); }
+  check('blade leaves a sweeping trail ribbon', trailOn && maxDraw > 0, 'maxIndexCount=' + maxDraw);
 }
 
 /* ---------------- 4. KO + blood ---------------- */
