@@ -886,22 +886,46 @@ function buildWorld() {
   })(0, -13, 1);
 
   /* ---- sakura trees ---- */
-  const blossomTones = [0xf9a8d4, 0xfbcfe8, 0xf472b6, 0xfda4af, 0xf9c6dd];
+  function sakuraClusterTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, 128, 128);
+    const cols = ['#fbcfe8', '#f9a8d4', '#f472b6', '#fda4af', '#ffe4e6'];
+    for (let i = 0; i < 48; i++) {
+      const a = rand(0, Math.PI * 2), r = Math.pow(Math.random(), 0.7) * 46;
+      g.fillStyle = cols[i % cols.length];
+      g.globalAlpha = rand(0.75, 0.98);
+      g.beginPath();
+      g.ellipse(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, rand(7, 15), rand(5, 11), rand(0, Math.PI), 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+  const sakuraTex = sakuraClusterTexture();
+  const blossomMats = [0xfbcfe8, 0xf9a8d4, 0xfda4af].map(c =>
+    new THREE.MeshStandardMaterial({ map: sakuraTex, color: c, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.88 }));
   function sakura(px, pz, s) {
     const g = new THREE.Group(); g.position.set(px, 0, pz); g.scale.setScalar(s);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.33, 3.3, 10), barkM);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.33, 3.3, 12), barkM);
     trunk.position.y = 1.65; trunk.rotation.z = rand(-0.07, 0.07); trunk.castShadow = true; g.add(trunk);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + rand(-0.35, 0.35);
-      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.12, 1.7, 7), barkM);
-      br.position.set(Math.cos(a) * 0.55, 2.85 + rand(-0.25, 0.4), Math.sin(a) * 0.55);
-      br.rotation.z = Math.cos(a) * 0.75; br.rotation.x = -Math.sin(a) * 0.75;
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.12, 1.85, 8), barkM);
+      br.position.set(Math.cos(a) * 0.62, 2.85 + rand(-0.2, 0.4), Math.sin(a) * 0.62);
+      br.rotation.z = Math.cos(a) * 0.78; br.rotation.x = -Math.sin(a) * 0.78;
       br.castShadow = true; g.add(br);
     }
-    for (let i = 0; i < 22; i++) {
-      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(0.38, 0.72), 1), mat(blossomTones[i % blossomTones.length], 0.95));
-      b.position.set(rand(-1.7, 1.7), rand(3.0, 4.3), rand(-1.7, 1.7));
-      b.castShadow = true; g.add(b);
+    // layered blossom clusters instead of solid icosahedron blobs
+    for (let i = 0; i < 28; i++) {
+      const sz = rand(1.05, 1.75);
+      const cl = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), blossomMats[i % blossomMats.length]);
+      cl.position.set(rand(-1.85, 1.85), rand(2.95, 4.45), rand(-1.85, 1.85));
+      cl.rotation.set(rand(-0.7, 0.7), rand(0, Math.PI), rand(-0.5, 0.5));
+      g.add(cl);
+      scene.userData.wind.push({ obj: cl, ph: rand(0, 6.28), rz: cl.rotation.z, rx: cl.rotation.x, amp: rand(0.5, 1.1), leaf: true });
     }
     scene.add(g);
   }
@@ -954,11 +978,20 @@ function buildWorld() {
   toro(-6.8, -3.6, 1); toro(6.8, -3.6, 1);
   toro(-12, -9, 0.9); toro(12, -9, 0.9);
 
-  /* ---- noren banner ---- */
-  const banner = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.4),
-    new THREE.MeshStandardMaterial({ map: bannerTexture(), side: THREE.DoubleSide, roughness: 0.92 }));
-  banner.position.set(-12.5, 2.9, -19); banner.rotation.y = 0.5; scene.add(banner);
-  const banner2 = banner.clone(); banner2.position.set(13, 2.7, -20); banner2.rotation.y = -0.55; scene.add(banner2);
+  /* ---- noren banner (pivots from top rod in the breeze) ---- */
+  const bannerMat = new THREE.MeshStandardMaterial({ map: bannerTexture(), side: THREE.DoubleSide, roughness: 0.92 });
+  const makeBanner = (bx, by, bz, ry) => {
+    const pv = new THREE.Group();
+    pv.position.set(bx, by + 1.7, bz);
+    pv.rotation.y = ry;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.4), bannerMat);
+    mesh.position.y = -1.7;
+    pv.add(mesh);
+    scene.add(pv);
+    scene.userData.wind.push({ obj: pv, ph: rand(0, 6.28), rz: 0, rx: 0, amp: 1.2, leaf: true });
+  };
+  makeBanner(-12.5, 2.9, -19, 0.5);
+  makeBanner(13, 2.7, -20, -0.55);
 
   /* ---- stone path to the torii ---- */
   for (let i = 0; i < 13; i++) {
@@ -1256,6 +1289,19 @@ const Weather = {
       pud.visible = false; pud.receiveShadow = true;
       scene.add(pud); this.puddles.push(pud);
     }
+    // expanding raindrop ripple rings on wet ground & puddles
+    this.ripples = [];
+    const rGeo = new THREE.RingGeometry(0.14, 0.19, 20);
+    for (let i = 0; i < 18; i++) {
+      const rm = new THREE.MeshBasicMaterial({ color: 0xcbe3f6, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(rGeo, rm);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(rand(-9, 9), 0.014, rand(-3.5, 2.5));
+      ring.visible = false;
+      ring.userData = { t: rand(0, 1), dur: rand(0.55, 0.95) };
+      scene.add(ring);
+      this.ripples.push(ring);
+    }
   },
   update(dt, t) {
     if (!webglOK || !scene) return;
@@ -1319,6 +1365,23 @@ const Weather = {
       const pud = this.puddles[i];
       pud.visible = wet > 0.06;
       pud.material.opacity = 0.92 * wet;
+    }
+    if (this.ripples) {
+      const showRip = wet > 0.14;
+      for (let i = 0; i < this.ripples.length; i++) {
+        const ring = this.ripples[i];
+        ring.visible = showRip;
+        if (!showRip) continue;
+        ring.userData.t += dt;
+        if (ring.userData.t >= ring.userData.dur) {
+          ring.userData.t = 0;
+          ring.userData.dur = rand(0.5, 0.95);
+          ring.position.set(rand(-9.5, 9.5), 0.014, rand(-3.5, 2.5));
+        }
+        const k = ring.userData.t / ring.userData.dur;
+        ring.scale.setScalar(0.3 + k * 2.2);
+        ring.material.opacity = (1 - k) * 0.36 * wet;
+      }
     }
 
     // ---- rain thickens the air ----
@@ -1677,6 +1740,7 @@ function buildFighter(colors) {
   rig.bladeMat = steel;
   rig.edgeMat = bladeEdgeMat;
   const iron = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.45, metalness: 0.85 });
+  const lacquer = new THREE.MeshStandardMaterial({ color: colors.armor || colors.hakama || 0x1b1d24, roughness: 0.28, metalness: 0.28 });
   const gold = new THREE.MeshStandardMaterial({ color: 0xd7a93a, roughness: 0.3, metalness: 0.9 });
   const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf6f1ea, roughness: 0.35 });
   const eyeDark = new THREE.MeshStandardMaterial({ color: 0x241a14, roughness: 0.25 });
@@ -1695,19 +1759,51 @@ function buildFighter(colors) {
 
   // hakama skirt (hangs from the waist, swings with the hips)
   const skirt = new THREE.Group(); hips.add(skirt); rig.skirt = skirt;
-  const skirtMesh = mk(lathe([[0.185, 0.04], [0.215, -0.1], [0.25, -0.26], [0.275, -0.4]], 26), hakama);
+  const skirtMesh = mk(lathe([[0.185, 0.04], [0.215, -0.1], [0.25, -0.26], [0.275, -0.4]], 28), hakama);
   skirtMesh.scale.set(0.78, 1, 1.06); skirt.add(skirtMesh);
-  // obi (sash) with knot at the back
+  // kusazuri: layered lacquered armor tassets over the thighs
+  for (let i = 0; i < 3; i++) {
+    const tasset = mk(new THREE.BoxGeometry(0.024, 0.085, 0.19), lacquer);
+    tasset.position.set(0, -0.03 - i * 0.082, 0.185 + i * 0.012);
+    tasset.rotation.x = -0.14;
+    skirt.add(tasset);
+    const tasset2 = tasset.clone();
+    tasset2.position.z = -tasset.position.z;
+    tasset2.rotation.x = 0.14;
+    skirt.add(tasset2);
+  }
+  // obi (sash) with knot and trailing tail at the back
   const sash = mk(lathe([[0.17, 0.0], [0.178, 0.05], [0.172, 0.11]], 24), obi);
   sash.scale.set(0.72, 1, 1.04); sash.position.y = 0.14; hips.add(sash);
   const knot = mk(new THREE.BoxGeometry(0.1, 0.12, 0.15), obi);
   knot.position.set(-0.15, 0.16, 0); knot.rotation.x = 0.2; hips.add(knot);
+  const obiTail = new THREE.Group();
+  obiTail.position.set(-0.18, 0.13, 0);
+  hips.add(obiTail); rig.obiTail = obiTail;
+  const tailA = mk(new THREE.BoxGeometry(0.022, 0.28, 0.075), obi);
+  tailA.position.set(-0.02, -0.13, 0.028); tailA.rotation.z = -0.18; obiTail.add(tailA);
+  const tailB = mk(new THREE.BoxGeometry(0.022, 0.22, 0.065), obi);
+  tailB.position.set(-0.035, -0.1, -0.028); tailB.rotation.z = -0.26; obiTail.add(tailB);
 
   /* ---------------- torso ---------------- */
   const torso = new THREE.Group(); torso.position.y = 0.1; hips.add(torso); rig.torso = torso;
 
-  const chest = mk(lathe([[0.155, 0], [0.172, 0.1], [0.185, 0.2], [0.19, 0.3], [0.178, 0.38], [0.155, 0.44]], 26), kimono);
+  const chest = mk(lathe([[0.155, 0], [0.172, 0.1], [0.185, 0.2], [0.19, 0.3], [0.178, 0.38], [0.155, 0.44]], 28), kimono);
   chest.scale.set(0.7, 1, 1.12); torso.add(chest);
+
+  // do: layered lacquered chest cuirass plates with subtle lacing trim
+  for (let i = 0; i < 4; i++) {
+    const r = 0.172 + (i === 2 ? 0.012 : i === 1 ? 0.008 : 0);
+    const band = mk(new THREE.CylinderGeometry(r + 0.008, r + 0.012, 0.068, 22, 1, true), lacquer);
+    band.position.y = 0.095 + i * 0.072;
+    band.scale.set(0.74, 1, 1.16);
+    torso.add(band);
+    const cord = new THREE.Mesh(new THREE.TorusGeometry(r + 0.012, 0.0045, 6, 22), obi);
+    cord.rotation.x = Math.PI / 2;
+    cord.position.y = 0.064 + i * 0.072;
+    cord.scale.set(0.74, 1.16, 1);
+    torso.add(cord);
+  }
 
   // crossed kimono collar (V neck)
   [-1, 1].forEach(s => {
@@ -1719,13 +1815,17 @@ function buildFighter(colors) {
   const collarBand = mk(new THREE.CylinderGeometry(0.075, 0.08, 0.05, 18, 1, true), obi);
   collarBand.position.y = 0.45; collarBand.scale.set(0.8, 1, 1.1); torso.add(collarBand);
 
-  // kataginu: the stiff winged vest that gives a samurai his outline
+  // kataginu: stiff winged shoulder armor frame
   [-1, 1].forEach(s => {
-    const wing = mk(new THREE.CylinderGeometry(0.05, 0.11, 0.17, 4, 1), hakama);
+    const wing = mk(new THREE.CylinderGeometry(0.05, 0.11, 0.17, 6, 1), lacquer);
     wing.scale.set(1.15, 1, 0.55);
     wing.position.set(0, 0.405, s * 0.19);
     wing.rotation.set(s * 1.2, Math.PI / 4, 0);
     torso.add(wing);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.012, 0.12), gold);
+    trim.position.set(0, 0.425, s * 0.215);
+    trim.rotation.set(s * 0.22, 0, 0);
+    torso.add(trim);
   });
 
   /* ---------------- head ---------------- */
@@ -1734,37 +1834,47 @@ function buildFighter(colors) {
   const neck = mk(new THREE.CylinderGeometry(0.05, 0.058, 0.11, 14), skin);
   neck.position.y = -0.05; head.add(neck);
 
-  const skull = mk(new THREE.SphereGeometry(0.099, 22, 18), skin);
+  const skull = mk(new THREE.SphereGeometry(0.099, 26, 20), skin);
   skull.scale.set(0.95, 1.06, 0.9); skull.position.set(0.005, 0.085, 0); head.add(skull);
-  const jaw = mk(new THREE.SphereGeometry(0.074, 18, 14), skin);
+  const jaw = mk(new THREE.SphereGeometry(0.074, 22, 16), skin);
   jaw.scale.set(0.96, 0.82, 0.86); jaw.position.set(0.022, 0.03, 0); head.add(jaw);
-  const chin = mk(new THREE.SphereGeometry(0.032, 12, 10), skin);
-  chin.position.set(0.066, 0.006, 0); head.add(chin);
+  const chin = mk(new THREE.SphereGeometry(0.031, 14, 12), skin);
+  chin.scale.set(1.05, 0.88, 1.08); chin.position.set(0.068, 0.008, 0); head.add(chin);
 
-  // face
-  const brow = at(head, new THREE.BoxGeometry(0.022, 0.02, 0.115), skinShadow, 0.083, 0.108, 0);
-  brow.rotation.z = -0.1;
-  const nose = mk(new THREE.ConeGeometry(0.021, 0.055, 8), skin);
-  nose.rotation.z = -Math.PI / 2; nose.position.set(0.09, 0.07, 0); head.add(nose);
-  const lips = at(head, new THREE.BoxGeometry(0.016, 0.014, 0.052), skinShadow, 0.093, 0.024, 0);
+  // sculpted face features (rounded brow, bridge nose, cheekbones, subtle lips)
+  const brow = at(head, new THREE.SphereGeometry(0.06, 16, 10), skinShadow, 0.056, 0.106, 0);
+  brow.scale.set(0.55, 0.22, 1.08);
+  const noseBridge = mk(new THREE.CylinderGeometry(0.009, 0.014, 0.044, 10), skin);
+  noseBridge.position.set(0.094, 0.074, 0); noseBridge.rotation.z = 0.22; head.add(noseBridge);
+  const noseTip = mk(new THREE.SphereGeometry(0.014, 10, 8), skin);
+  noseTip.scale.set(1.15, 0.82, 0.95); noseTip.position.set(0.104, 0.057, 0); head.add(noseTip);
+  const lips = at(head, new THREE.SphereGeometry(0.026, 12, 8), skinShadow, 0.089, 0.028, 0);
+  lips.scale.set(0.45, 0.34, 1.02);
   [-0.037, 0.037].forEach(z => {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), skin);
+    cheek.scale.set(0.75, 0.65, 1.05); cheek.position.set(0.072, 0.056, z * 1.15); head.add(cheek);
     const white = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 12, 10), eyeWhite);
-    white.scale.set(0.85, 1, 1); white.position.set(0.079, 0.086, z); head.add(white);
+    white.scale.set(0.85, 0.9, 1); white.position.set(0.079, 0.086, z); head.add(white);
     const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 10, 8), eyeDark);
     iris.position.set(0.09, 0.086, z); iris.userData.home = { x: 0.09, y: 0.086, z: z }; head.add(iris);
     if (!rig.eyes) rig.eyes = [];
     rig.eyes.push(iris);
-    // eyebrow
-    const eb = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.012, 0.045), hair);
-    eb.position.set(0.088, 0.107, z); eb.rotation.x = z > 0 ? 0.12 : -0.12; head.add(eb);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.008, 12, 1, false, 0, Math.PI), skinShadow);
+    lid.rotation.set(0, Math.PI / 2, Math.PI / 2);
+    lid.position.set(0.082, 0.095, z); head.add(lid);
+    // curved eyebrow
+    const eb = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.006, 0.044, 8), hair);
+    eb.position.set(0.089, 0.109, z);
+    eb.rotation.set(Math.PI / 2 + (z > 0 ? 0.12 : -0.12), 0, 0);
+    head.add(eb);
   });
   [-1, 1].forEach(s => {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), skin);
     ear.scale.set(0.45, 1, 0.72); ear.position.set(-0.005, 0.075, s * 0.093); head.add(ear);
   });
 
-  // hair: cap + chonmage topknot
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.103, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hair);
+  // hair: cap + chonmage topknot + trailing headband ribbon
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.103, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), hair);
   hairCap.scale.set(0.97, 1.04, 0.93); hairCap.position.set(-0.008, 0.09, 0); hairCap.rotation.z = 0.5; head.add(hairCap);
   const topknot = mk(new THREE.CylinderGeometry(0.018, 0.024, 0.07, 10), hair);
   topknot.position.set(-0.03, 0.185, 0); topknot.rotation.z = 0.5; head.add(topknot);
@@ -1773,6 +1883,13 @@ function buildFighter(colors) {
   const headband = new THREE.Mesh(new THREE.TorusGeometry(0.099, 0.0085, 8, 24), obi);
   headband.rotation.x = Math.PI / 2;
   headband.position.set(0.004, 0.142, 0); headband.scale.set(1, 0.9, 1); head.add(headband);
+  const bandTail = new THREE.Group();
+  bandTail.position.set(-0.096, 0.138, 0);
+  head.add(bandTail); rig.bandTail = bandTail;
+  const bt1 = mk(new THREE.BoxGeometry(0.012, 0.19, 0.026), obi);
+  bt1.position.set(-0.03, -0.085, 0.014); bt1.rotation.z = -0.32; bandTail.add(bt1);
+  const bt2 = mk(new THREE.BoxGeometry(0.012, 0.14, 0.022), obi);
+  bt2.position.set(-0.04, -0.06, -0.014); bt2.rotation.z = -0.45; bandTail.add(bt2);
 
   /* ---------------- arms ---------------- */
   function arm(side) {
@@ -1785,9 +1902,16 @@ function buildFighter(colors) {
     const upper = mk(new THREE.CylinderGeometry(0.047, 0.041, 0.28, 12), skin);
     upper.position.y = -0.15; sh.add(upper);
 
+    // sode: layered curved lacquered shoulder armor plates
     const sode = new THREE.Group(); sode.position.y = -0.17; sh.add(sode);
     const drape = mk(lathe([[0.05, 0.03], [0.068, -0.07], [0.06, -0.15], [0.004, -0.17]], 16), kimono);
     drape.scale.set(0.9, 1, 0.6); sode.add(drape);
+    for (let i = 0; i < 3; i++) {
+      const plate = mk(new THREE.BoxGeometry(0.115, 0.048, 0.018), lacquer);
+      plate.position.set(0, 0.13 - i * 0.052, side * (0.068 + i * 0.006));
+      plate.rotation.x = side * 0.1;
+      sode.add(plate);
+    }
 
     const el = new THREE.Group(); el.position.y = -0.3; sh.add(el);
     const elbow = mk(new THREE.SphereGeometry(0.042, 12, 10), skin); el.add(elbow);
@@ -1795,6 +1919,9 @@ function buildFighter(colors) {
     el.add(fore);
     const tekko = mk(new THREE.CylinderGeometry(0.043, 0.037, 0.13, 14), leather);
     tekko.position.y = -0.18; el.add(tekko);
+    // kote metallic splint plate
+    const kotePlate = mk(new THREE.BoxGeometry(0.026, 0.125, 0.014), iron);
+    kotePlate.position.set(0, -0.18, side * 0.04); el.add(kotePlate);
 
     const hand = new THREE.Group(); hand.position.y = -0.275; el.add(hand);
     const palm = mk(new THREE.BoxGeometry(0.085, 0.075, 0.028), skin); hand.add(palm);
@@ -1828,22 +1955,60 @@ function buildFighter(colors) {
   const habaki = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.03, 0.02), gold);
   habaki.position.x = 0.145; sword.add(habaki);
 
-  // curved blade: chain of pivots gives the sori
-  let bladePivot = sword;
-  for (let i = 0; i < 8; i++) {
-    const seg = new THREE.Group();
-    seg.position.x = i === 0 ? 0.155 : 0.088;
-    seg.rotation.z = 0.026;
-    bladePivot.add(seg);
-    const len = 0.09, w = 0.028 - i * 0.0015;
-    seg.add(at(seg, new THREE.BoxGeometry(len, 0.01, w), steel, len / 2, 0, 0));
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(len, 0.005, 0.0035), bladeEdgeMat);
-    edge.position.set(len / 2, 0.007, w / 2 - 0.002); seg.add(edge);
-    bladePivot = seg;
+  // smooth single-mesh curved katana blade (sori) + polished cutting edge strip
+  const bladeLen = 0.78, sori = 0.085, N = 16;
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(0, -0.015);
+  for (let i = 1; i <= N; i++) {
+    const q = i / N;
+    const x = q * bladeLen;
+    const yOff = sori * q * q;
+    const h = (0.015 - q * 0.0055) * (q > 0.88 ? (1 - (q - 0.88) / 0.12) : 1);
+    bladeShape.lineTo(x, yOff - h);
   }
-  const kissaki = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.085, 4), steel);
-  kissaki.rotation.z = -Math.PI / 2; kissaki.position.x = 0.05; bladePivot.add(kissaki);
-  const tip = new THREE.Object3D(); tip.position.x = 0.085; bladePivot.add(tip); rig.swordTip = tip;
+  // kissaki point
+  bladeShape.lineTo(bladeLen + 0.055, sori * 1.13);
+  for (let i = N; i >= 0; i--) {
+    const q = i / N;
+    const x = q * bladeLen;
+    const yOff = sori * q * q;
+    const h = (0.015 - q * 0.0045) * (q > 0.9 ? 1 - (q - 0.9) * 0.5 : 1);
+    bladeShape.lineTo(x, yOff + h);
+  }
+  bladeShape.closePath();
+  const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.0018, bevelSize: 0.0015, bevelSegments: 2 });
+  bladeGeo.translate(0.155, 0, -0.003);
+  const bladeMesh = mk(bladeGeo, steel);
+  sword.add(bladeMesh);
+
+  // narrow polished ha (cutting edge) ribbon curving cleanly along the lower belly
+  const edgeShape = new THREE.Shape();
+  edgeShape.moveTo(0, -0.016);
+  for (let i = 1; i <= N; i++) {
+    const q = i / N;
+    const x = q * bladeLen;
+    const yOff = sori * q * q;
+    const h = (0.016 - q * 0.0055) * (q > 0.88 ? (1 - (q - 0.88) / 0.12) : 1);
+    edgeShape.lineTo(x, yOff - h - 0.001);
+  }
+  edgeShape.lineTo(bladeLen + 0.055, sori * 1.13);
+  for (let i = N; i >= 0; i--) {
+    const q = i / N;
+    const x = q * bladeLen;
+    const yOff = sori * q * q;
+    const h = (0.011 - q * 0.0045) * (q > 0.88 ? (1 - (q - 0.88) / 0.12) : 1);
+    edgeShape.lineTo(x, yOff - h);
+  }
+  edgeShape.closePath();
+  const edgeGeo = new THREE.ExtrudeGeometry(edgeShape, { depth: 0.0022, bevelEnabled: false });
+  edgeGeo.translate(0.155, 0, -0.0011);
+  const edgeMesh = new THREE.Mesh(edgeGeo, bladeEdgeMat);
+  sword.add(edgeMesh);
+
+  const tip = new THREE.Object3D();
+  tip.position.set(0.155 + bladeLen + 0.055, sori * 1.13, 0);
+  sword.add(tip);
+  rig.swordTip = tip;
 
   // ---- blade trail ribbon (16 samples = one whoosh) ----
   const TB = 16;
@@ -1943,7 +2108,13 @@ const ATTACKS = {
              chain: null },
   dash:    { key: 'dash',    label: 'Lunging thrust',pose: 'dash',     height: 'mid',
              wind: 0.055, cut: 0.140, rec: 0.16, dmg: [14, 19], cost: 30, cd: 0.85, stagger: 0.34, poise: 2,
-             chain: null }
+             chain: null },
+  kick:    { key: 'kick',    label: 'Snap kick',     pose: 'kick',     height: 'mid',
+             wind: 0.075, cut: 0.095, rec: 0.18, dmg: [4, 6],   cost: 16, cd: 0.50, stagger: 0.44, poise: 3,
+             guardBreak: true, blunt: true, push: 5.2, chain: null },
+  pommel:  { key: 'pommel',  label: 'Pommel strike', pose: 'pommel',   height: 'high',
+             wind: 0.055, cut: 0.075, rec: 0.14, dmg: [5, 8],   cost: 11, cd: 0.34, stagger: 0.38, poise: 2,
+             blunt: true, push: 3.1, chain: 'light1' }
 };
 for (const k in ATTACKS) {
   const a = ATTACKS[k];
@@ -1952,6 +2123,16 @@ for (const k in ATTACKS) {
   // wind-up release all the way through the follow-through, but only once
   a.hit = [a.wind * 0.8, a.end];
   if (!a.height) a.height = 'mid';
+}
+
+/* subtle gravel footwork dust puff */
+function spawnDust(x, count, power) {
+  const p = power || 1;
+  for (let i = 0; i < (count || 6); i++) {
+    spawnP(x + rand(-0.22, 0.22), 0.04, rand(-0.18, 0.18),
+      rand(-1.1, 1.1) * p, rand(0.25, 0.85) * p, rand(-0.5, 0.5) * p,
+      rand(0.32, 0.55), 0.46, 0.40, 0.31, false);
+  }
 }
 
 /* closest distance between two 3D segments (px-pq and rx-rq) */
@@ -1988,7 +2169,8 @@ function spring(s, target, stiff, damp, dt) {
 }
 function newSprings() {
   return { lean: { x: 0, v: 0 }, side: { x: 0, v: 0 }, neck: { x: 0, v: 0 },
-    cloth: { x: 0, v: 0 }, drapeR: { x: 0, v: 0 }, drapeL: { x: 0, v: 0 }, fall: { x: 0, v: 0 } };
+    cloth: { x: 0, v: 0 }, drapeR: { x: 0, v: 0 }, drapeL: { x: 0, v: 0 },
+    obiTail: { x: 0, v: 0 }, bandTail: { x: 0, v: 0 }, fall: { x: 0, v: 0 } };
 }
 
 class Fighter {
@@ -2113,6 +2295,8 @@ class Fighter {
     if (kind === 'heavy') spec = ATTACKS.heavy;
     else if (kind === 'overhead') spec = ATTACKS.overhead;
     else if (kind === 'low') spec = ATTACKS.low;
+    else if (kind === 'kick') spec = ATTACKS.kick;
+    else if (kind === 'pommel') spec = ATTACKS.pommel;
     else {
       step = chaining ? Math.min(2, this.comboStep + 1) : 0;
       spec = [ATTACKS.light1, ATTACKS.light2, ATTACKS.light3][step];
@@ -2123,11 +2307,26 @@ class Fighter {
     this.state = 'attack'; this.stateT = 0; this.hasHit = false; this.blocking = false;
     this.atk = spec; this.attackCd = spec.cd; this.buffer = null; this.bufferT = 0;
     this.trailPts.length = 0;
-    // heavy and sweeping cuts step into the target — weight goes forward
-    if (spec.pose === 'heavy') this.vx = this.facing * 1.4;
-    else if (spec.pose === 'low') this.vx = this.facing * 3.2;
+    // heavy, sweeping and kick moves step into the target — weight goes forward
+    if (spec.pose === 'heavy') { this.vx = this.facing * 1.4; spawnDust(this.x, 7, 1.0); }
+    else if (spec.pose === 'low') { this.vx = this.facing * 3.2; spawnDust(this.x, 8, 1.15); }
     else if (spec.pose === 'overhead') this.vx = this.facing * 1.0;
-    Sound.swing(spec.key);
+    else if (spec.pose === 'kick') { this.vx = this.facing * 2.1; spawnDust(this.x, 6, 0.9); }
+    else if (spec.pose === 'pommel') this.vx = this.facing * 2.4;
+    if (spec.blunt) Sound.dodge();
+    else Sound.swing(spec.key);
+    return true;
+  }
+  /* cancel an attack's wind-up back into stance to bait a parry or dodge */
+  feint() {
+    if (this.dead || this.state !== 'attack' || !this.atk) return false;
+    if (this.stateT > this.atk.wind * 1.15 || this.stamina < 6) return false;
+    this.stamina -= 6;
+    this.state = 'idle'; this.stateT = 0; this.atk = null; this.hasHit = false;
+    this.attackCd = 0.08; this.trailPts.length = 0;
+    this.vx = -this.facing * 1.1;
+    this.sp.lean.v += 1.8;
+    Sound.armor();
     return true;
   }
   startDash(dir) {
@@ -2138,6 +2337,7 @@ class Fighter {
     this.atk = ATTACKS.dash; this.attackCd = ATTACKS.dash.cd; this.comboStep = 0;
     this.facing = d;                     // the lunge follows the blade
     this.vx = d * 9.5; this.trailPts.length = 0;
+    spawnDust(this.x, 10, 1.35);
     Sound.swing('dash');
     return true;
   }
@@ -2161,6 +2361,7 @@ class Fighter {
     this.stamina -= 18; this.dashCd = 0.55;
     this.state = 'dodge'; this.stateT = 0; this.dodgeT = 0.34; this.invulnT = 0.2;
     this.vx = -this.facing * 7.5; this.blocking = false;
+    spawnDust(this.x, 8, 1.1);
     Sound.dodge();
     return true;
   }
@@ -2297,7 +2498,7 @@ class Fighter {
     const zoneStagger = zone === 'head' ? 1.4 : (zone === 'legs' ? 1.2 : 1);
     this.staggerT = (atk.stagger || 0.2) * zoneStagger;
     if (zone === 'legs') this.stepPhase += Math.PI;         // the knee gives
-    this.vx = (atk.dirX === undefined ? attacker.facing : atk.dirX) * (atk.poise >= 3 ? 4.2 : 2.6);
+    this.vx = (atk.dirX === undefined ? attacker.facing : atk.dirX) * (atk.push || (atk.poise >= 3 ? 4.2 : 2.6));
     if (!this.onGround) this.vy = 2;
     this.flashT = 0.16;
     const force = atk.poise >= 3 ? 1.6 : 1;
@@ -2311,18 +2512,25 @@ class Fighter {
       impactFlash.classList.remove('on'); void impactFlash.offsetWidth; impactFlash.classList.add('on');
     }
     const heavyHit = atk.poise >= 3 || zone === 'head';
-    if (heavyHit) Sound.bloodHeavy(sx); else Sound.bloodHit(sx);
-    if (attacker && attacker.stainBlade) attacker.stainBlade(heavyHit ? 0.34 : 0.2);
-    floatDamage(this.x, this.contactY || 1.2, dmg, zone === 'head' ? 'head' : '');
-    const bloodN = Math.round((atk.poise >= 3 ? 62 : 38) * (zone === 'head' ? 1.3 : (zone === 'legs' ? 0.7 : 1)));
-    spawnBlood(wp.x, wp.y, wp.z, attacker.facing, bloodN, atk.poise >= 3 ? 5 : 3.6);
-    splat(this.x + attacker.facing * 0.4, rand(-0.3, 0.3), rand(0.25, 0.5));
-    Game.shake(atk.poise >= 3 ? 0.15 : 0.09); Game.hitstop(atk.poise >= 3 ? 0.1 : 0.06);
-    if (this.rig) {
-      this.rig.wound.scale.setScalar(0.25 + (1 - this.hp / this.maxHp) * 1.5);
-      const homeY = this.rig.wound.userData.homeY;
-      if (homeY !== undefined) {
-        this.rig.wound.position.y = homeY + clamp((this.contactY - 1.25) * 0.85, -0.5, 0.45);
+    if (atk.blunt) {
+      Sound.hit(sx);
+      spawnDust(this.x, 12, 1.25);
+      floatDamage(this.x, this.contactY || 1.15, dmg, '');
+      Game.shake(0.11); Game.hitstop(0.075);
+    } else {
+      if (heavyHit) Sound.bloodHeavy(sx); else Sound.bloodHit(sx);
+      if (attacker && attacker.stainBlade) attacker.stainBlade(heavyHit ? 0.34 : 0.2);
+      floatDamage(this.x, this.contactY || 1.2, dmg, zone === 'head' ? 'head' : '');
+      const bloodN = Math.round((atk.poise >= 3 ? 62 : 38) * (zone === 'head' ? 1.3 : (zone === 'legs' ? 0.7 : 1)));
+      spawnBlood(wp.x, wp.y, wp.z, attacker.facing, bloodN, atk.poise >= 3 ? 5 : 3.6);
+      splat(this.x + attacker.facing * 0.4, rand(-0.3, 0.3), rand(0.25, 0.5));
+      Game.shake(atk.poise >= 3 ? 0.15 : 0.09); Game.hitstop(atk.poise >= 3 ? 0.1 : 0.06);
+      if (this.rig) {
+        this.rig.wound.scale.setScalar(0.25 + (1 - this.hp / this.maxHp) * 1.5);
+        const homeY = this.rig.wound.userData.homeY;
+        if (homeY !== undefined) {
+          this.rig.wound.position.y = homeY + clamp((this.contactY - 1.25) * 0.85, -0.5, 0.45);
+        }
       }
     }
     attacker.combo++; attacker.comboT = 1.5;
@@ -2385,6 +2593,28 @@ class Fighter {
           spawnP(tp.x, tp.y, tp.z, rand(-0.3, 0.3), rand(-0.5, 0.2), rand(-0.3, 0.3), 0.32, 0.55, 0.05, 0.04, true);
         }
         if (t >= a.hit[0] && t <= a.hit[1] && !this.hasHit && !opp.dead) {
+          // blunt close-quarters strikes (kick / pommel) connect by body reach instead of blade edge
+          if (a.blunt) {
+            const dBody = Math.abs(opp.x - this.x);
+            const reach = a.key === 'kick' ? 1.42 : 1.18;
+            const inFront = (opp.x - this.x) * this.facing >= -0.15;
+            if (t >= a.wind && t <= a.wind + a.cut && dBody <= reach && inFront) {
+              this.hasHit = true;
+              const dmg = rand(a.dmg[0], a.dmg[1]);
+              const hitInfo = Object.assign({}, a, {
+                zone: a.key === 'kick' ? 'torso' : 'head',
+                contactX: opp.x - this.facing * 0.16,
+                contactY: a.key === 'kick' ? 0.96 : 1.52,
+                dirX: this.facing
+              });
+              const r = opp.takeHit(dmg, this, hitInfo);
+              if (r.result === 'hit') {
+                Game.stats.hits++;
+                showCombo(a.key === 'kick' ? 'GUARD SHOVE!' : 'POMMEL STUN!', '#fbbf24');
+              }
+            }
+            break;
+          }
           // mutual blade-on-blade clash when both swords sweep across each other
           const oa = opp.atk;
           if (opp.state === 'attack' && oa && !opp.hasHit && opp.stateT >= oa.hit[0] && opp.stateT <= oa.hit[1] &&
@@ -2736,7 +2966,13 @@ window.addEventListener('keydown', e => {
     attackQueued = true;
     pendingAttack = (keys['w'] || keys['arrowup']) ? 'overhead' : (keys['s'] || keys['arrowdown']) ? 'low' : 'light';
   }
-  if (k === 'u' || k === 'i') heavyQueued = true;
+  if (k === 'u' || k === 'i') {
+    if (keys['s'] || keys['arrowdown']) { attackQueued = true; pendingAttack = 'kick'; }
+    else heavyQueued = true;
+  }
+  if (k === 'e') { attackQueued = true; pendingAttack = 'kick'; }       // E = guard-break snap kick
+  if (k === 'r') { attackQueued = true; pendingAttack = 'pommel'; }     // R = close-range pommel strike
+  if (k === 'c' && Game.player) Game.player.feint();                    // C = cancel wind-up (feint)
   if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; } else { dashQueued = true; dashQueueT = QUEUE_LIFE; } }
   if (k === 'w' || k === 'arrowup') jumpQueued = true;
   if (k === ' ') { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; return; }   // space = dodge
@@ -3212,6 +3448,24 @@ const SWING_POSES = {
             torX: 0.22, torZ: -0.12, hipY: 0.87, legRz: 0.72, legLz: -0.55, kneeRz: -0.4,
             kneeLz: -0.62, legRx: 0.1, legLx: -0.06, headX: 0.08, headY: 0.04, skirtX: 0.16 },
     arcFrom: 0.9, arcTo: 0.1
+  },
+  kick: {
+    wind: { shRz: 1.25, shRx: -0.15, elRz: 0.8, shLz: 0.9, elLz: 1.0, hipTwist: -0.12,
+            torX: -0.08, hipY: 0.93, legRz: 1.1, kneeRz: -1.65, legLz: -0.16, kneeLz: -0.22,
+            headX: 0.04, skirtX: 0.18 },
+    cut:  { shRz: 1.38, shRx: -0.22, elRz: 0.95, shLz: 1.05, elLz: 0.9, hipTwist: 0.22,
+            torX: -0.16, torY: 0.18, hipY: 0.91, legRz: 1.48, kneeRz: -0.08, legLz: -0.28, kneeLz: -0.26,
+            headX: 0.12, skirtX: 0.3 },
+    arcFrom: 0, arcTo: 0
+  },
+  pommel: {
+    wind: { shRz: 0.45, shRx: -0.35, elRz: 1.3, shLz: 0.65, elLz: 1.1, hipTwist: -0.28,
+            torY: -0.55, torX: 0.08, hipY: 0.91, legRz: 0.28, legLz: -0.24, kneeRz: -0.3, kneeLz: -0.24,
+            wrist: -0.3 },
+    cut:  { shRz: 1.45, shRx: 0.05, elRz: 0.22, shLz: 1.15, elLz: 0.48, hipTwist: 0.42,
+            torY: 0.65, torX: 0.18, hipY: 0.88, legRz: 0.5, legLz: -0.4, kneeRz: -0.3, kneeLz: -0.24,
+            wrist: 0.65, headX: 0.06 },
+    arcFrom: 0, arcTo: 0
   }
 };
 function mixPose(a, b, q) {
@@ -3594,12 +3848,23 @@ function poseFighter(f, t, dt) {
   r.kneeR.rotation.z = lerp(r.kneeR.rotation.z, kneeRz, kLeg);
   r.kneeL.rotation.z = lerp(r.kneeL.rotation.z, kneeLz, kLeg);
 
-  // hakama and sleeves swing on their own springs, lagging behind the body
+  // hakama, sleeves, obi sash tail, and headband ribbon swing on their own springs
   r.skirt.rotation.x = spring(f.sp.cloth, skirtX, 90, 7, h);
   r.skirt.rotation.z = clamp(-(f.mv || 0) * f.facing * 0.05 + f.sp.lean.v * 0.02, -0.22, 0.22);
   if (r.sodeR) {
     r.sodeR.rotation.z = spring(f.sp.drapeR, -r.shR.rotation.z * 0.75, 110, 8, h);
     r.sodeL.rotation.z = spring(f.sp.drapeL, -r.shL.rotation.z * 0.75, 110, 8, h);
+  }
+  const windPush = (Weather.wind || 0.4) * (Weather.gust || 1) * 0.14;
+  const tailTarget = clamp(-(f.mv || 0) * f.facing * 0.14 - windPush - Math.sin(t * 0.004 + f.x) * 0.08, -0.65, 0.35);
+  if (r.obiTail) r.obiTail.rotation.z = spring(f.sp.obiTail, tailTarget, 75, 5.5, h);
+  if (r.bandTail) r.bandTail.rotation.z = spring(f.sp.bandTail, tailTarget * 1.25 - 0.1, 88, 5.0, h);
+  // visible fatigue breathing & shoulder slump when stamina runs low
+  if (!f.dead && f.stamina < 35 && f.state !== 'attack') {
+    const tired = (35 - f.stamina) / 35;
+    const gasp = Math.sin(t * 0.0075 + f.x) * tired;
+    r.torso.rotation.x += 0.08 * tired + gasp * 0.04;
+    r.head.rotation.x += 0.07 * tired + gasp * 0.03;
   }
   // soles stay parallel to the ground while the foot bears weight
   if (r.ankleR) {
