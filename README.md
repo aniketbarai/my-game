@@ -82,7 +82,7 @@ Verified with `node tools/sim.js` (5 simulated duels per difficulty, scripted op
 - Sun + hemisphere + rim + bounce + lantern point light, sakura petals, floating embers,
   drifting dust, contact shadows under the fighters.
 - Film grade overlay and animated grain on top of the 3D layer.
-- **Three arenas** — Sunset Dojo, Bamboo Grove (daylight), Moonlit Castle (night).
+- **Three lighting moods** — Sunset, Day and Night (picked as *Arena* on the home screen).
 - **Quality presets** (Low / Medium / High) change pixel ratio, shadow-map resolution,
   particle density and ember count; effects are also thinned automatically on low.
 - Camera: damped follow, push-in while blades are moving, KO slow-motion orbit finisher,

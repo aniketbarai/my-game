@@ -442,8 +442,8 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
 
   // never teach a key the game does not bind
   const bindings = {
-    J: "k === 'j'", U: "k === 'u'", K: "keys['k']", L: "k === 'l'", Q: "k === 'q'",
-    W: "keys['w']", S: "keys['s']"
+    A: "keys['a']", D: "keys['d']", J: "k === 'j'", U: "k === 'u'",
+    K: "keys['k']", L: "k === 'l'", Q: "k === 'q'"
   };
   const unverified = Object.keys(bindings).filter(k => !js.includes(bindings[k]) || !home.includes('<kbd>' + k + '</kbd>'));
   check('every key the card teaches is really bound in the game', unverified.length === 0,
@@ -459,6 +459,20 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
     /\.howto\[open\] \.howto-chev\{transform:rotate\(180deg\)/.test(css) && /\.howto:not\(\[open\]\)\{width:auto/.test(css));
   check('touch devices get button hints instead of key caps',
     /@media \(pointer:coarse\)\{[^@]*\.howto-touch\{display:flex/.test(css) && /\.howto-keys\{display:none/.test(css));
+  check('the card says what the goal is, in one plain sentence',
+    /howto-aim[^>]*>Knock out the ronin\. Win <b>2 rounds<\/b> to take the match\./.test(home));
+  check('the card uses plain words, not fighting-game jargon',
+    home.includes('Slow motion') && home.includes('Strong attack') && home.includes('tap again to combo') &&
+    !/Focus ·|Light cut|Heavy cut|the world slows/.test(home));
+  check('the card keeps its key column aligned', /\.howto-list li\{[^}]*grid-template-columns:52px/.test(css));
+
+  // arena + mode names must be plain words, in one clear category
+  const arenaNames = [...home.matchAll(/data-arena="(\w+)"[^>]*>([^<]+)</g)].map(m => m[2].trim());
+  check('arena buttons are named for the light, not mixed place/time words',
+    arenaNames.join(',') === 'Sunset,Day,Night', arenaNames.join(',') || 'none found');
+  check('mode buttons read as fight / practise',
+    /id="btnModeDuel"[^>]*>Duel</.test(home) && /id="btnModeTraining"[^>]*>Practice</.test(home));
+
   check('the Full guide button opens the full help panel',
     js.includes('btnHowtoFull') && /btnHowtoFull[^;]*help\.classList\.remove\('hidden'\)|btnHowtoFull[\s\S]{0,200}help\.classList\.remove\('hidden'\)/.test(js) &&
     /<div id="help"/.test(html));

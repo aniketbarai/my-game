@@ -281,11 +281,11 @@ function applyQuality(q) {
 let particleBudget = 1, emberCap = 160;
 
 const ARENAS = {
-  sunset: { label: 'Sunset Dojo', sun: 0xffcf9a, sunI: 1.35, hemiSky: 0xb9c4f0, hemiI: 0.8, amb: 0.18,
+  sunset: { label: 'Sunset', sun: 0xffcf9a, sunI: 1.35, hemiSky: 0xb9c4f0, hemiI: 0.8, amb: 0.18,
             fog: 0x9b5f52, fogNear: 24, fogFar: 115, sky: 0xffffff, exposure: 1.05, lantern: 1.5, sunDisc: 0xffe9b0 },
-  day:    { label: 'Bamboo Grove', sun: 0xfff4dc, sunI: 1.85, hemiSky: 0xcfe4ff, hemiI: 1.05, amb: 0.3,
+  day:    { label: 'Daylight', sun: 0xfff4dc, sunI: 1.85, hemiSky: 0xcfe4ff, hemiI: 1.05, amb: 0.3,
             fog: 0xa9c3bb, fogNear: 34, fogFar: 150, sky: 0xffffff, exposure: 1.0, lantern: 0.35, sunDisc: 0xffffff },
-  night:  { label: 'Moonlit Castle', sun: 0x9db8ff, sunI: 0.5, hemiSky: 0x36436b, hemiI: 0.42, amb: 0.1,
+  night:  { label: 'Night', sun: 0x9db8ff, sunI: 0.5, hemiSky: 0x36436b, hemiI: 0.42, amb: 0.1,
             fog: 0x0b1220, fogNear: 16, fogFar: 88, sky: 0x35405e, exposure: 1.25, lantern: 2.4, sunDisc: 0xdfe8ff }
 };
 let arena = 'sunset';
