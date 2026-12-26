@@ -1726,7 +1726,10 @@ function buildFighter(colors) {
   rig.footR = legR.foot; rig.footL = legL.foot; rig.toeR = legR.toe; rig.toeL = legL.toe;
 
   /* ---------------- blade arc (whoosh) ---------------- */
-  const arc = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.92, 30, 1, -0.85, 1.7),
+  // The ring starts outside the body (inner radius 0.68 > head centre 0.52 +
+  // skull 0.10): an additive near-white band over the head blew the whole upper
+  // body out to white on every swing, which read as the top half vanishing.
+  const arc = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.98, 30, 1, -0.5, 1.0),
     new THREE.MeshBasicMaterial({ color: 0xdbeeff, transparent: true, opacity: 0, side: THREE.DoubleSide,
       depthWrite: false, blending: THREE.AdditiveBlending }));
   arc.position.set(0.06, 1.2, 0);
@@ -3183,7 +3186,7 @@ function poseFighter(f, t, dt) {
     legRx = ch.legRx; legLx = ch.legLx;
     swordSpin = ch.swordSpin; skirtX = ch.skirtX; wristZ = ch.wrist;
     const cq = seg(at, wEnd, cEnd);
-    arc = (at > wEnd && at < cEnd) ? Math.sin(Math.PI * cq) * 0.95 : 0;
+    arc = (at > wEnd && at < cEnd) ? Math.sin(Math.PI * cq) * 0.35 : 0;
     arcRot = lerp(P.arcFrom === undefined ? 1.45 : P.arcFrom,
                   P.arcTo === undefined ? -1.25 : P.arcTo, cq);
     // follow-through: mass carries the blade past the end of the cut, then it settles

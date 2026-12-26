@@ -1323,5 +1323,45 @@ check('both visible at maximum arena separation',
   check('a fallen fighter rests on the ground instead of sinking into it',
     bodyLow > -0.12 && hipsEnd < 0.45 && headEnd < 0.6,
     'lowest ' + bodyLow.toFixed(3) + ' m, hips ' + hipsEnd.toFixed(2) + ' m, head ' + headEnd.toFixed(2) + ' m');
+
+  // --- 6. the swing flash must never blow out the fighter's own upper body ---
+  // The whoosh arc is additive near-white. Sized wrong (inner radius 0.42 at
+  // chest height, peak opacity 0.95) it covered 80% of the fighter's own head
+  // and the top half vanished into a white flash on every swing.
+  const insideArc = (ring, wpt) => {
+    const l = wpt.clone().applyMatrix4(new THREE.Matrix4().copy(ring.matrixWorld).invert());
+    const rad = Math.hypot(l.x, l.y), par = ring.geometry.parameters;
+    let d = Math.atan2(l.y, l.x) - par.thetaStart;
+    while (d < 0) d += Math.PI * 2;
+    while (d > Math.PI * 2) d -= Math.PI * 2;
+    return rad >= par.innerRadius && rad <= par.outerRadius && d <= par.thetaLength;
+  };
+  let headCover = 0, peakArc = 0;
+  for (const move of ['light1', 'heavy', 'overhead', 'low']) {
+    fresh('normal');
+    p.reset(-2.2, 1); e.reset(2.2, -1);
+    for (let i = 0; i < 8; i++) frame(1);
+    if (move === 'overhead') { p.vy = 7.2; p.onGround = false; }
+    p.startAttack(move);
+    for (let i = 0; i < 50; i++) {
+      frame(1); T.scene.updateMatrixWorld(true);
+      const ring = p.rig.arc;
+      if (!ring.visible) continue;
+      peakArc = Math.max(peakArc, ring.material.opacity);
+      const pts = [];
+      p.rig.head.traverse(o => {
+        if (!o.isMesh) return;
+        const pos = o.geometry.attributes.position; if (!pos) return;
+        const step = Math.max(1, Math.floor(pos.count / 40));
+        for (let j = 0; j < pos.count; j += step) {
+          pts.push(new THREE.Vector3().fromBufferAttribute(pos, j).applyMatrix4(o.matrixWorld));
+        }
+      });
+      if (pts.length) headCover = Math.max(headCover, pts.filter(q => insideArc(ring, q)).length / pts.length);
+    }
+  }
+  check('the swing flash never covers the fighter\'s own head',
+    headCover === 0 && peakArc > 0.05 && peakArc < 0.5,
+    'head covered ' + (headCover * 100).toFixed(0) + '%, arc peak ' + peakArc.toFixed(2));
 }
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
