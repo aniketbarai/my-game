@@ -1856,6 +1856,41 @@ T.Game.ai.update = aiStep;
   check('the new decoration is dropped on short screens',
     /@media \(max-height:620px\)\{[^@]*\.home-eyebrow,\.home-summary,\.home-credit\{display:none/.test(css));
 
+  // ---- home layout: identity -> choices -> action -> meta, one centred column ----
+  const order = ['class="home-brand"', 'class="home-choices"', 'class="home-actions"', 'class="home-foot"']
+    .map(t => home.indexOf(t));
+  check('the home screen stacks identity, choices, action and meta in that order',
+    order.every(i => i > 0) && order[0] < order[1] && order[1] < order[2] && order[2] < order[3],
+    order.join('<'));
+
+  const choices = home.slice(home.indexOf('class="home-choices"'), home.indexOf('class="home-actions"'));
+  check('the choices block groups opponent, arena and mode',
+    /id="difficulty"/.test(choices) && /id="arenas"/.test(choices) && /id="modes"/.test(choices) &&
+    ((choices.match(/class="home-row"/g) || []).length === 3),
+    String((choices.match(/class="home-row"/g) || []).length));
+
+  const actions = home.slice(home.indexOf('class="home-actions"'), home.indexOf('class="home-foot"'));
+  check('the action block holds the summary and both start buttons',
+    /id="homeSummary"/.test(actions) && /id="btnFight"/.test(actions) && /id="btnStory"/.test(actions) &&
+    actions.indexOf('homeSummary') < actions.indexOf('btnFight') &&
+    actions.indexOf('btnFight') < actions.indexOf('btnStory'));
+
+  const foot = home.slice(home.indexOf('class="home-foot"'));
+  check('the footer carries the record and the credit',
+    /class="stats-line" id="statsLine"/.test(foot) && /class="home-credit"/.test(foot) &&
+    foot.indexOf('statsLine') < foot.indexOf('home-credit') &&
+    home.indexOf('id="statsLine"') > home.indexOf('class="home-foot"'));
+
+  check('the layout is a single centred column with a divided action block',
+    /\.home-shell\{[^}]*grid-template-columns:minmax\(0,1fr\)/.test(css) &&
+    /\.home-brand\{[^}]*text-align:center/.test(css) &&
+    /\.home-actions\{[^}]*border-top:1px solid/.test(css) &&
+    /\.home-row \+ \.home-row\{[^}]*border-top/.test(css));
+
+  check('the old side-by-side split and its hint line are gone',
+    !/class="home-hint"/.test(home) && !/\.home-hint\{/.test(css) &&
+    !/grid-template-columns:minmax\(0,1\.05fr\)/.test(css));
+
   check('the start button sheen respects reduced motion',
     /@keyframes btnSheen/.test(css) && /prefers-reduced-motion:reduce\)\{\s*\.btn-home::after\{animation:none/.test(css));
 }

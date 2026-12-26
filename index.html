@@ -102,6 +102,7 @@
       <div id="menu" class="overlay home">
         <div class="home-shell">
 
+          <!-- 1. identity: crest, title, tagline -->
           <section class="home-brand">
             <img class="home-logo" src="assets/branding/hero-logo.png" alt="The Last War"
                  width="512" height="512" fetchpriority="high" />
@@ -111,43 +112,50 @@
             <h1 class="home-title">THE LAST <em>WAR</em></h1>
             <p class="home-tagline">One blade. <em>One last stand.</em></p>
             <p class="home-lede">Draw the katana. Block, parry, cut down the ronin.</p>
-            <p class="stats-line" id="statsLine"></p>
           </section>
 
+          <!-- 2. the three choices, then 3. the action they lead to -->
           <section class="home-panel">
-            <div class="home-row">
-              <span class="diff-label">Opponent</span>
-              <div class="difficulty" id="difficulty">
-                <button data-diff="easy" class="diff-btn">Easy</button>
-                <button data-diff="normal" class="diff-btn active">Normal</button>
-                <button data-diff="hard" class="diff-btn">Hard</button>
+            <div class="home-choices">
+              <div class="home-row">
+                <span class="diff-label">Opponent</span>
+                <div class="difficulty" id="difficulty">
+                  <button data-diff="easy" class="diff-btn">Easy</button>
+                  <button data-diff="normal" class="diff-btn active">Normal</button>
+                  <button data-diff="hard" class="diff-btn">Hard</button>
+                </div>
+              </div>
+
+              <div class="home-row">
+                <span class="diff-label">Arena</span>
+                <div class="difficulty" id="arenas">
+                  <button data-arena="sunset" class="diff-btn active" title="Sunset dojo">Sunset</button>
+                  <button data-arena="day" class="diff-btn" title="Bamboo grove in daylight">Day</button>
+                  <button data-arena="night" class="diff-btn" title="Moonlit castle at night">Night</button>
+                </div>
+              </div>
+
+              <div class="home-row">
+                <span class="diff-label">Mode</span>
+                <div class="difficulty" id="modes">
+                  <button id="btnModeDuel" class="diff-btn active" title="Fight the ronin">Duel</button>
+                  <button id="btnModeTraining" class="diff-btn" title="Practise with no timer and no score">Practice</button>
+                </div>
               </div>
             </div>
 
-            <div class="home-row">
-              <span class="diff-label">Arena</span>
-              <div class="difficulty" id="arenas">
-                <button data-arena="sunset" class="diff-btn active" title="Sunset dojo">Sunset</button>
-                <button data-arena="day" class="diff-btn" title="Bamboo grove in daylight">Day</button>
-                <button data-arena="night" class="diff-btn" title="Moonlit castle at night">Night</button>
-              </div>
+            <div class="home-actions">
+              <p class="home-summary" id="homeSummary">You versus the Ronin &nbsp;·&nbsp; Sunset dojo &nbsp;·&nbsp; first to 2 rounds</p>
+              <button id="btnFight" class="btn-primary btn-home">FIGHT<span class="btn-key">ENTER</span></button>
+              <button id="btnStory" class="btn-ghost btn-story" type="button">PLAY STORY INTRO &nbsp;·&nbsp; CHAPTER 1</button>
             </div>
-
-            <div class="home-row">
-              <span class="diff-label">Mode</span>
-              <div class="difficulty" id="modes">
-                <button id="btnModeDuel" class="diff-btn active" title="Fight the ronin">Duel</button>
-                <button id="btnModeTraining" class="diff-btn" title="Practise with no timer and no score">Practice</button>
-              </div>
-            </div>
-
-            <p class="home-summary" id="homeSummary">You versus the Ronin &nbsp;·&nbsp; Sunset dojo &nbsp;·&nbsp; first to 2 rounds</p>
-
-            <button id="btnFight" class="btn-primary btn-home">FIGHT<span class="btn-key">ENTER</span></button>
-            <button id="btnStory" class="btn-ghost btn-story" type="button">PLAY STORY INTRO &nbsp;·&nbsp; CHAPTER 1</button>
-            <p class="home-hint">Press <b>Enter</b> to start &nbsp;·&nbsp; <b>⚙</b> for graphics, audio &amp; weather</p>
-            <p class="home-credit">Designed &amp; built by <b>Aniket Barai</b></p>
           </section>
+
+          <!-- 4. meta: what you have done, who made it -->
+          <footer class="home-foot">
+            <p class="stats-line" id="statsLine"></p>
+            <p class="home-credit">Designed &amp; built by <b>Aniket Barai</b></p>
+          </footer>
 
         </div>
 
