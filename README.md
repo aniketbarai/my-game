@@ -13,10 +13,17 @@ python3 -m http.server 8000
 
 Or just open `index.html` in a browser (WebGL required — Chrome/Edge/Firefox/Safari).
 
+## Desktop only
+
+A katana duel needs a keyboard and a mouse, so phones and tablets are **not** supported: they get a card with the
+crest, the title and the developer credit instead of the arena, and the render loop does no work while it is up.
+Append `?gate=1` to the URL on a desktop to preview that card.
+
 ## Flow
 
 1. **Home page** — sunset dojo behind the title card, pick Easy / Normal / Hard.
-2. Press **START THE DUEL** (or `Enter`) — the camera swings into the arena, "ROUND 1 … FIGHT!".
+2. Press **FIGHT** (or `Enter`) — the camera swings into the arena, "ROUND 1 … FIGHT!". There is a
+   how-to-play card in the bottom-right corner while you decide.
 3. Win **2 rounds** to take the match. From the result screen: rematch, or back to home.
 
 ## Controls

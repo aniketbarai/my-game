@@ -59,7 +59,7 @@ window.addEventListener('load', resizeRenderer);
 /* ================= Audio (synthesized) ================= */
 const Sound = {
   ctx: null, muted: false,
-  ensure() { if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} } if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+  ensure() { if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} } if (this.ctx && this.ctx.state === 'suspended' && !this.muted) this.ctx.resume(); },
   tone(freq, dur, type, vol, slideTo) {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
@@ -933,11 +933,14 @@ function updateParticles(dt) {
 }
 /* Floating embers + dust motes drifting through the arena light */
 let emberGeo, emberPos, embers = [];
+const EMBER_MAX = 240;   // == QUALITY.high.embers, the largest cap
 function initEmbers() {
   emberGeo = new THREE.BufferGeometry();
-  emberPos = new Float32Array(160 * 3);
-  const colors = new Float32Array(160 * 3);
-  for (let i = 0; i < 160; i++) {
+  // allocate for the HIGH preset (EMBER_MAX) and let drawRange pick how many
+  // show, otherwise High asked the GPU to read vertices past the buffer end
+  emberPos = new Float32Array(EMBER_MAX * 3);
+  const colors = new Float32Array(EMBER_MAX * 3);
+  for (let i = 0; i < EMBER_MAX; i++) {
     const x = rand(-14, 14), y = rand(0.1, 4.2), z = rand(-5, 4);
     emberPos[i * 3] = x; emberPos[i * 3 + 1] = y; emberPos[i * 3 + 2] = z;
     embers.push({ sp: rand(0.1, 0.4), ph: rand(0, 6.28), drift: rand(-0.25, 0.25) });
@@ -1047,7 +1050,7 @@ function refreshEnvironment() {
 /* ================= weather: wind, rain, wet ground ================= */
 const Weather = {
   mode: 'auto',                 // auto | clear | rain
-  wind: 0.55, gust: 1, rain: 0, rainTarget: 0, next: 40, thunderT: 12,
+  wind: 0.55, gust: 1, rain: 0, rainTarget: 0, next: 40, thunderT: 12, flash: 0,
   drops: null, dropPos: null, dropN: 0, drop: [],
   puddles: [],
   setMode(m) {
@@ -1123,7 +1126,7 @@ const Weather = {
           d.y -= d.v * dt; d.x += this.wind * this.gust * 2.6 * dt;
           if (d.y < 0) {
             if (Math.random() < 0.25 && wet > 0.4) {
-              spawnP(d.x, 0.02, d.z, rand(-0.3, 0.3), rand(0.4, 1.1), rand(-0.3, 0.3), 0.5, 0.7, 0.85, 0.35, false);
+              spawnP(d.x, 0.02, d.z, rand(-0.3, 0.3), rand(0.4, 1.1), rand(-0.3, 0.3), 0.5, 0.7, 0.85, 1.0, false);   // cool rain, not yellow-green
             }
             d.y = rand(9, 14); d.x = rand(-16, 16); d.z = rand(-7, 4);
           }
@@ -1162,13 +1165,17 @@ const Weather = {
       if (this.thunderT <= 0) {
         this.thunderT = 9 + Math.random() * 16;
         Sound.thunder();
-        const L = scene.userData.lights;
-        if (L && L.amb) {
-          const flash = L.amb.intensity;
-          L.amb.intensity = flash + 1.6 * wet;
-          setTimeout(() => { L.amb.intensity = flash; }, 90);
-        }
+        this.flash = 1.6 * wet;              // decays in update(); a timer here would
+                                             // restore a value captured mid-flash
       }
+    }
+    // ---- thunder flash: decays from the arena's own ambient value, so a second
+    // strike or an arena switch can never leave the world permanently bright ----
+    const LL = scene.userData.lights;
+    if (LL && LL.amb) {
+      const base = (ARENAS[arena] || ARENAS.sunset).amb;
+      this.flash = Math.max(0, (this.flash || 0) - dt * 22);
+      LL.amb.intensity = base + this.flash;
     }
     Sound.rainLevel(wet);
   }
@@ -1925,7 +1932,7 @@ class Fighter {
       step = chaining ? Math.min(2, this.comboStep + 1) : 0;
       spec = [ATTACKS.light1, ATTACKS.light2, ATTACKS.light3][step];
     }
-    if (this.stamina < spec.cost) { Sound.fail(); return false; }
+    if (this.stamina < spec.cost) { if (this === Game.player) Sound.fail(); return false; }   // don't beep for the ronin's stamina
     this.stamina -= spec.cost;
     this.comboStep = step;
     this.state = 'attack'; this.stateT = 0; this.hasHit = false; this.blocking = false;
@@ -1972,10 +1979,12 @@ class Fighter {
     Sound.dodge();
     return true;
   }
-  setBlock(on, guard) {
+  setBlock(on, guard, fresh) {
     if (this.dead) return;
     if (on && this.canAct() && this.stamina > 4) {
-      if (!this.blocking) this.blockStart = Game.time;
+      // `fresh` re-arms the parry window: the AI often asks for a parry while it
+      // is already holding guard, and without this it could never parry at all
+      if (!this.blocking || fresh) this.blockStart = Game.time;
       this.blocking = true;
       this.guard = guard === 'low' ? 'low' : 'high';
       if (this.state !== 'jump') this.state = 'block';
@@ -2032,10 +2041,13 @@ class Fighter {
     if (!contact) return 0;
     const spd = this.bladeSpeed || 0;
     if (spd <= CUT_MIN_SPEED) return 0;
-    const speedF = clamp((spd - CUT_MIN_SPEED) / 7, 0.35, 1.25);
+    const speedF = clamp((spd - CUT_MIN_SPEED) / 7, 0.35, 1.0);
     const tipF = 0.78 + contact.tipF * 0.45;             // the kissaki cuts deepest
     const zoneMul = contact.zone === 'head' ? 1.35 : (contact.zone === 'legs' ? 0.78 : 1);
-    return speedF * tipF * zoneMul;
+    // Three multipliers used to compound (up to 2.07x), which is why a listed
+    // 19-26 heavy landed for 40+: the nominal damage ranges were fiction.
+    // Bounded, so ATTACKS.dmg is the real number and geometry is a modifier.
+    return clamp(speedF * tipF * zoneMul, 0.3, 1.35);
   }
 
   takeHit(dmg, attacker, atk) {
@@ -2057,7 +2069,7 @@ class Fighter {
         this.vx = attacker.facing * 3.4;
         Sound.guardBreak(); spawnSparks(wp.x, wp.y, wp.z, 34);
         Game.shake(0.16); Game.hitstop(0.1);
-        Game.stats.guardBreaks++;
+        // counted once, by the attacker in Fighter.update - see there
         showCombo('GUARD BREAK!', '#f43f5e');
         return { result: 'guardbreak', dmg: 0 };
       }
@@ -2071,6 +2083,7 @@ class Fighter {
         Game.shake(0.07); Game.hitstop(0.11);
         this.counterT = 1.1;
         Game.stats.parries++;
+        if (this === Game.enemy && Game.ai && Game.ai.stats) Game.ai.stats.parries++;   // a real parry, not an attempt
         showCombo('PERFECT PARRY — COUNTER!', '#fbbf24');
         return { result: 'parry', dmg: 0 };
       }
@@ -2203,7 +2216,8 @@ class Fighter {
               if (contact.zone === 'head' && !countering) showCombo('HEAD CUT', '#f43f5e');
               if (countering) { Game.stats.counters++; showCombo('COUNTER ' + Math.round(dmg), '#f59e0b'); Sound.counter(); this.counterT = 0; }
             }
-            if (r.result === 'guardbreak') Game.stats.guardBreaks++;
+            // "GUARD BREAKS" on the results card means breaks the PLAYER caused
+            if (r.result === 'guardbreak' && this === Game.player) Game.stats.guardBreaks++;
           }
         }
         // cancel the recovery into the next cut of the chain
@@ -2238,11 +2252,8 @@ class Fighter {
       }
     }
 
-    // footsteps
-    if (this.state === 'walk' && this.onGround) {
-      this.stepPhase += dt * Math.abs(this.vx) * 1.55;
-      if (this.stepPhase > Math.PI) { this.stepPhase -= Math.PI; Sound.footstep(); }
-    }
+    // (footstep sound now fires from the gait block below: it used to fire here
+    // AND from a random roll there, which doubled every step's sound)
 
     // Gravity / jump
     if (!this.onGround || this.y > 0) {
@@ -2273,9 +2284,11 @@ class Fighter {
       if (speed > 0.05) {
         // one stride (2 * AX metres per step) per phase cycle keeps feet planted
         const omega = (Math.PI * speed) / (2 * GAIT.AX);
+        const wasPhase = this.gaitPhase;
         this.gaitPhase = (this.gaitPhase + omega * dt) % (Math.PI * 2);
         this.walkT = this.gaitPhase;
-        if (Math.random() < dt * 2.2) Sound.footstep();
+        // one footfall per half stride, locked to the phase that plants the foot
+        if (Math.floor(wasPhase / Math.PI) !== Math.floor(this.gaitPhase / Math.PI) && this.onGround) Sound.footstep();
       } else {
         // settle to a neutral stance when standing still
         const u = (this.gaitPhase / (Math.PI * 2)) % 1;
@@ -2297,6 +2310,12 @@ class Fighter {
       spawnP(wp.x, wp.y - 0.1, wp.z, rand(-0.2, 0.2), rand(-0.6, -0.2), rand(-0.2, 0.2), 0.8, 0.5, 0.05, 0.04, true);
     }
     this.syncRig();
+    /* The swept hitbox and the tip-speed gate both need LAST frame's tip. This
+       copy used to happen only once (while tipInit was false), so prevTip stayed
+       at the spawn point: every sweep segment stretched back to where the fighter
+       started, and tip speed read as "teleported across the arena" (clamped to
+       26 m/s), which switched the speed-gated cutting off entirely. */
+    if (this.tipInit) this.prevTip.copy(this.curTip);
   }
   jump() {
     if (this.canAct() && this.onGround && this.state !== 'block') {
@@ -2357,11 +2376,14 @@ class AI {
     const pParry = d.parryChance;
     const pDodge = d.dodgeChance * (heavy ? 1.4 : 1);
     const pBlock = d.blockChance * (guardRight ? 1 : 0.2);
+    // Normalise: the raw weights sum to 1.5 on Hard, which made the "froze up"
+    // branch dead code and silently cut blocking to 30% instead of 80%.
     const total = pParry + pDodge + pBlock;
+    const scale = total > 1 ? 1 / total : 1;
     const roll = Math.random();
-    if (roll > total) return Math.random() < 0.45 ? 'retreat' : null;   // froze up
-    if (roll < pParry) return 'parry';
-    if (roll < pParry + pDodge) return 'dodge';
+    if (roll > total * scale) return Math.random() < 0.45 ? 'retreat' : null;   // froze up
+    if (roll < pParry * scale) return 'parry';
+    if (roll < (pParry + pDodge) * scale) return 'dodge';
     return 'block';
   }
   chooseAttack(dist) {
@@ -2394,8 +2416,12 @@ class AI {
       this.defendPlan = Math.random() < d.mistake ? null : this.pickDefence(oppAtk, dist);
     }
     if (!oppAtk && this.seenAtk) {                        // swing ended: recovery
+      // how long the opponent is still stuck in recovery, from the swing's own
+      // data (this used to test `opp.stateT` for truthiness, which is always
+      // true mid-fight, so every difficulty punished for exactly 0.55 s)
+      const rec = this.seenAtk.rec || 0.16;
       this.seenAtk = null;
-      this.punishT = Math.max(0.4, opp.stateT ? 0.55 : 0.45);
+      this.punishT = Math.max(0.4, rec * 1.5);
     }
     this.reactT = Math.max(0, this.reactT - dt);
     this.punishT = Math.max(0, this.punishT - dt);
@@ -2406,7 +2432,7 @@ class AI {
     /* ---- answer the swing ---- */
     if (this.defendPlan && this.reactT <= 0 && dist < 2.2) {
       const plan = this.defendPlan; this.defendPlan = null;
-      if (plan === 'parry') { f.setBlock(true, this.guardFor(oppAtk)); this.blockT = 0.14; this.stats.parries++; }
+      if (plan === 'parry') { f.setBlock(true, this.guardFor(oppAtk), true); this.blockT = 0.14; }   // counted when it actually parries
       else if (plan === 'block') { f.setBlock(true, this.guardFor(oppAtk)); this.blockT = 0.42; this.stats.blocks++; }
       else if (plan === 'dodge') { if (f.startDodge()) this.stats.dodges++; }
       else if (plan === 'retreat') { f.vx = (f.x > opp.x ? 1 : -1) * 3.2; }
@@ -2491,6 +2517,7 @@ if (webglOK) {
 const keys = {};
 const touch = { left: false, right: false, jump: false, attack: false, block: false, dash: false };
 let attackQueued = false, heavyQueued = false, dashQueued = false, dodgeQueued = false, jumpQueued = false;
+let dashQueueT = 0, dodgeQueueT = 0;          // stale presses expire, the way jump already did
 let pendingAttack = 'light';
 let jumpHold = 0;
 window.addEventListener('keydown', e => {
@@ -2500,21 +2527,22 @@ window.addEventListener('keydown', e => {
   keys[k] = true; Sound.ensure();
   if (k === 'j' || k === 'f') {
     attackQueued = true;
-    pendingAttack = keys['w'] ? 'overhead' : (keys['s'] || keys['arrowdown']) ? 'low' : 'light';
+    pendingAttack = (keys['w'] || keys['arrowup']) ? 'overhead' : (keys['s'] || keys['arrowdown']) ? 'low' : 'light';
   }
   if (k === 'u' || k === 'i') heavyQueued = true;
-  if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) dodgeQueued = true; else dashQueued = true; }
+  if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; } else { dashQueued = true; dashQueueT = QUEUE_LIFE; } }
   if (k === 'w' || k === 'arrowup') jumpQueued = true;
-  if (k === ' ') { dodgeQueued = true; return; }                 // space = dodge
+  if (k === ' ') { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; return; }   // space = dodge
   if (k === 'q') focusQueued = true;                             // Q = focus (slow motion)
   // double-tap A / D to dash that way
   if (k === 'a' || k === 'arrowleft' || k === 'd' || k === 'arrowright') {
     const dir = (k === 'a' || k === 'arrowleft') ? -1 : 1;
     const t = performance.now();
-    if (tapDir === dir && t - tapAt < 260) { dashDir = dir; dashQueued = true; tapDir = 0; }
+    if (tapDir === dir && t - tapAt < 260) { dashDir = dir; dashQueued = true; dashQueueT = QUEUE_LIFE; tapDir = 0; }
     else { tapDir = dir; tapAt = t; }
   }
   if (k === 'escape') {
+    if (!$('help').classList.contains('hidden')) { Sound.click(); $('help').classList.add('hidden'); return; }
     if (!$('settings').classList.contains('hidden')) { closeSettings(); return; }
     if (!$('exitConfirm').classList.contains('hidden')) {
       Sound.click(); $('exitConfirm').classList.add('hidden'); paused = false; $('btnPause').textContent = '⏸';
@@ -2549,7 +2577,7 @@ document.querySelectorAll('.tc-btn').forEach(btn => {
   const on = e => { e.preventDefault(); Sound.ensure(); touch[key] = true;
     if (key === 'attack') { attackQueued = true; pendingAttack = 'light'; }
     if (key === 'heavy') heavyQueued = true;
-    if (key === 'dash') dashQueued = true;
+    if (key === 'dash') { dashQueued = true; dashQueueT = QUEUE_LIFE; }
     if (key === 'jump') jumpQueued = true;
     if (key === 'focus') focusQueued = true; };
   const off = e => { e.preventDefault(); touch[key] = false; };
@@ -2558,6 +2586,11 @@ document.querySelectorAll('.tc-btn').forEach(btn => {
 });
 function readPlayerInput() {
   const p = Game.player; if (!p) return;
+  // Buffered presses expire here, BEFORE the "cannot act" early-out - otherwise
+  // a dash/dodge pressed while staggered waited in the queue indefinitely and
+  // fired the moment the fighter could act again.
+  if (dashQueued) { dashQueueT -= 1 / 60; if (dashQueueT <= 0) dashQueued = false; }
+  if (dodgeQueued) { dodgeQueueT -= 1 / 60; if (dodgeQueueT <= 0) dodgeQueued = false; }
   if (Game.mode !== 'fight' || p.dead) { p.vx = 0; p.setBlock(false); return; }
   const left = keys['a'] || keys['arrowleft'] || touch.left;
   const right = keys['d'] || keys['arrowright'] || touch.right;
@@ -2591,6 +2624,7 @@ const hud = $('hud'), menu = $('menu'), help = $('help'), over = $('gameover'),
       impactFlash = $('impactFlash');
 let announceTimer = null, comboTimer = null, paused = false;
 let focusQueued = false, focusT = 0, focusCd = 0, tapDir = 0, tapAt = 0, dashDir = 0;
+const QUEUE_LIFE = 0.18;          // how long a dash/dodge press stays buffered
 const FOCUS = { dur: 2.4, cd: 11, scale: 0.42, cost: 28 };
 
 /* FOCUS: the world slows, you do not. Costs stamina, has a cooldown, shown in the HUD. */
@@ -2651,7 +2685,9 @@ function updateWins() {
   $('eWins').textContent = '○'.repeat(Math.max(0, 2 - Game.eWins)) + '●'.repeat(Game.eWins);
 }
 function startMatch() {
+  if (MobileGate.isUp()) return;      // the gate is a wall, not a suggestion
   Sound.ensure(); Sound.click();
+  clearTimeout(roundFightT); clearTimeout(roundNextT);   // no stale round from the last match
   if (!DIFFS[Game.diff]) Game.diff = 'normal';        // never build an AI from a missing preset
   Game.pWins = 0; Game.eWins = 0; Game.round = 1;
   Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
@@ -2664,6 +2700,7 @@ function startMatch() {
   Game.ai.dummy = !!Game.training;
   updateWins(); startRound();
 }
+let roundFightT = 0, roundNextT = 0;      // so leaving the match can cancel them
 function startRound() {
   Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
   // iaido draw on the "ROUND N" beat, so the blades are out exactly as FIGHT! lands
@@ -2671,7 +2708,8 @@ function startRound() {
   Game.timer = 60; Game.timerAcc = 0; Game.mode = 'intro'; Game.fighting = false;
   $('roundLabel').textContent = 'ROUND ' + Game.round;
   announce('ROUND ' + Game.round, '', 1000);
-  setTimeout(() => { if (Game.mode === 'intro') { announce('FIGHT!', '', 700); Game.mode = 'fight'; Game.fighting = true; } }, 1100);
+  clearTimeout(roundFightT);
+  roundFightT = setTimeout(() => { if (Game.mode === 'intro') { announce('FIGHT!', '', 700); Game.mode = 'fight'; Game.fighting = true; } }, 1100);
 }
 function endRound(winner) {
   Game.mode = 'roundEnd'; Game.fighting = false;
@@ -2683,7 +2721,9 @@ function endRound(winner) {
   const ko = Game.player.dead || Game.enemy.dead;
   const say = () => announce(winner === 'player' ? 'ROUND WON!' : 'ROUND LOST', winner === 'player' ? '' : 'ko', 1400);
   if (ko) setTimeout(() => { if (Game.mode === 'roundEnd') say(); }, 2200); else say();
-  setTimeout(() => {
+  clearTimeout(roundNextT);
+  roundNextT = setTimeout(() => {
+    if (Game.mode !== 'roundEnd') return;            // left the match meanwhile: drop it
     if (Game.pWins >= 2 || Game.eWins >= 2) endMatch();
     else { Game.round++; startRound(); }
   }, ko ? 3600 : 1900);
@@ -2720,10 +2760,11 @@ function togglePause() {
 /* Leave the match and go back to the home screen */
 function exitToHome() {
   Sound.click();
+  clearTimeout(roundFightT); clearTimeout(roundNextT);
   paused = false;
   Game.mode = 'menu'; Game.fighting = false;
   Game.pWins = 0; Game.eWins = 0; Game.round = 1; Game.timer = 60; Game.timerAcc = 0;
-  Game.stats = { hits: 0, parries: 0 };
+  Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
   Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
   Game.ai = new AI(Game.enemy, Game.diff);
   clearSplat();
@@ -2844,8 +2885,25 @@ $('btnExitNo').addEventListener('click', () => {
 $('btnResume').addEventListener('click', () => { Sound.ensure(); if (paused) togglePause(); });
 $('btnSound').addEventListener('click', () => {
   Sound.muted = !Sound.muted; $('btnSound').textContent = Sound.muted ? '🔇' : '🔊';
+  /* Suspend the whole context: the looping wind / rain beds and the music
+     scheduler never go through tone()/noise(), so a flag alone left them playing. */
+  if (Sound.ctx) { try { Sound.muted ? Sound.ctx.suspend() : Sound.ctx.resume(); } catch (e) {} }
   if (!Sound.muted) { Sound.ensure(); Sound.click(); }
 });
+/* ---- desktop-only gate: copy the link, or step past it ---- */
+const btnGateCopy = $('btnGateCopy');
+if (btnGateCopy) btnGateCopy.addEventListener('click', () => {
+  const url = (typeof location !== 'undefined' && location.href) || 'https://agamez.vercel.app/';
+  const done = () => { btnGateCopy.textContent = '✓ Link copied'; btnGateCopy.classList.add('done'); };
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done, () => { btnGateCopy.textContent = url; });
+  } else {
+    btnGateCopy.textContent = url;      // no clipboard API: show it so it can be selected
+  }
+});
+const btnGateBypass = $('btnGateBypass');
+if (btnGateBypass) btnGateBypass.addEventListener('click', () => { Sound.ensure(); MobileGate.bypass(); });
+
 function showStats() {
   const rec = store.get('bladeDuel', { w: 0, l: 0 });
   if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
@@ -3458,8 +3516,29 @@ function updateCinematic(dt) {
   cinematic.t += dt;                       // dt here is real time, not slowed time
   if (cinematic.t >= cinematic.dur) { cinematic = null; Game.timeScale = 1; }
 }
+/* ================= Desktop-only gate =================
+   The duel needs a keyboard and a mouse, so phones and tablets get a card
+   instead of the arena. While the gate is up the render loop does no work at
+   all - no WebGL, no audio scheduling, no battery burn. */
+const MobileGate = {
+  mq: (typeof window.matchMedia === 'function')
+    ? window.matchMedia('(pointer: coarse) and (max-width: 1100px)')
+    : { matches: false },
+  bypassed: false,
+  isUp() { return !this.bypassed && !!(this.mq && this.mq.matches); },
+  bypass() {
+    this.bypassed = true;
+    const g = $('mobileGate'); if (g) g.classList.add('hidden');
+  }
+};
+/* ?gate=1 shows the phone card on a desktop, so it can be checked in a browser */
+if (typeof location !== 'undefined' && /[?&]gate=1\b/.test(location.search || '')) {
+  const gEl = $('mobileGate'); if (gEl) gEl.classList.add('force');
+}
+
 function loop(now) {
   requestAnimationFrame(loop);
+  if (MobileGate.isUp()) return;      // phones/tablets: no rendering at all
   if (!webglOK) return;
   let dt = Math.min(0.033, Math.max(0, (now - last) / 1000)); last = now; // never negative/huge
   const realDt = dt;
