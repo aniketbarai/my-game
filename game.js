@@ -29,6 +29,9 @@ if (webglOK) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
+  // filmic response: highlights roll off instead of clipping to white
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
   scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x9b5f52, 24, 115); // warm evening haze
   camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 200);
@@ -63,7 +66,7 @@ const Sound = {
     o.type = type || 'square'; o.frequency.setValueAtTime(freq, t);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
     g.gain.setValueAtTime(vol || 0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g).connect(this.ctx.destination); o.start(t); o.stop(t + dur);
+    o.connect(g).connect(this.bus('sfx') || this.ctx.destination); o.start(t); o.stop(t + dur);
   },
   noise(dur, vol, freq, q) {
     if (!this.ctx || this.muted) return;
@@ -73,7 +76,7 @@ const Sound = {
     const src = this.ctx.createBufferSource(); src.buffer = buf;
     const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq || 1200; f.Q.value = q || 1;
     const g = this.ctx.createGain(); g.gain.setValueAtTime(vol || 0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    src.connect(f).connect(g).connect(this.ctx.destination); src.start(t);
+    src.connect(f).connect(g).connect(this.bus('sfx') || this.ctx.destination); src.start(t);
   },
   whoosh() { this.noise(0.16, 0.25, 900, 0.7); },
   clang() { this.tone(2200, 0.12, 'square', 0.12, 1400); this.noise(0.08, 0.2, 3200, 2); },
@@ -82,7 +85,107 @@ const Sound = {
   bloodHit() { this.noise(0.18, 0.35, 350, 0.6); this.tone(120, 0.16, 'sine', 0.3, 55); this.noise(0.1, 0.15, 1800, 1.5); },
   ko() { this.tone(90, 0.6, 'sawtooth', 0.3, 40); this.noise(0.5, 0.3, 300, 0.5); },
   jump() { this.tone(300, 0.12, 'sine', 0.08, 520); },
-  click() { this.tone(700, 0.06, 'square', 0.08); }
+  click() { this.tone(700, 0.06, 'square', 0.08); },
+  /* --- combat --- */
+  swing(kind) {
+    if (kind === 'heavy' || kind === 'overhead') { this.noise(0.3, 0.3, 420, 0.6); this.tone(150, 0.22, 'triangle', 0.07, 90); }
+    else if (kind === 'dash') { this.noise(0.22, 0.26, 1500, 0.9); }
+    else if (kind === 'low') { this.noise(0.18, 0.22, 640, 0.7); }
+    else this.noise(0.15, 0.22, 1000, 0.8);
+  },
+  whiff() { this.noise(0.12, 0.1, 2200, 1.2); },
+  fail() { this.tone(220, 0.09, 'square', 0.05, 160); },
+  dodge() { this.noise(0.14, 0.14, 700, 1.1); this.tone(420, 0.1, 'sine', 0.05, 260); },
+  exhaust() { this.noise(0.35, 0.12, 520, 0.5); },
+  guardBreak() { this.tone(1800, 0.3, 'square', 0.16, 380); this.noise(0.3, 0.3, 1400, 1.4); },
+  counter() { this.tone(2600, 0.22, 'sine', 0.14, 3400); this.noise(0.12, 0.16, 2600, 2); },
+  bloodHeavy() { this.bloodHit(); this.tone(70, 0.34, 'sine', 0.26, 40); this.noise(0.25, 0.28, 260, 0.5); },
+  footstep(land) {
+    if (land) this.noise(0.1, 0.16, 300, 0.7);
+    else this.noise(0.055, 0.055, rand(700, 1100), 1.3);
+  },
+  armor() { this.noise(0.07, 0.05, 2400, 2.2); },
+
+  /* --- mix --- */
+  volumes: { master: 0.9, sfx: 0.9, music: 0.5 },
+  bus(kind) {
+    if (!this.ctx) return null;
+    if (!this._bus) this._bus = {};
+    if (!this._bus[kind]) {
+      const g = this.ctx.createGain();
+      g.gain.value = kind === 'music' ? this.volumes.music * this.volumes.master
+                  : kind === 'amb' ? 0.35 * this.volumes.master
+                  : this.volumes.sfx * this.volumes.master;
+      g.connect(this.ctx.destination);
+      this._bus[kind] = g;
+    }
+    return this._bus[kind];
+  },
+  applyVolumes() {
+    if (!this._bus) return;
+    const v = this.volumes;
+    if (this._bus.music) this._bus.music.gain.value = v.music * v.master;
+    if (this._bus.sfx) this._bus.sfx.gain.value = v.sfx * v.master;
+    if (this._bus.amb) this._bus.amb.gain.value = 0.35 * v.master;
+  },
+  /* --- ambience: wind, distant crows, a low drone --- */
+  startAmbience() {
+    if (!this.ctx || this._amb) return;
+    const ctx = this.ctx, bus = this.bus('amb'); if (!bus) return;
+    const len = ctx.sampleRate * 4;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { last = (last * 0.96 + (Math.random() * 2 - 1) * 0.04); d[i] = last * 3; }
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 640;
+    const g = ctx.createGain(); g.gain.value = 0.22;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.07;
+    const lfoG = ctx.createGain(); lfoG.gain.value = 0.12;
+    lfo.connect(lfoG).connect(g.gain);
+    src.connect(lp).connect(g).connect(bus);
+    src.start(); lfo.start();
+    this._amb = { src, g, lfo };
+  },
+  stopAmbience() { if (this._amb) { try { this._amb.src.stop(); this._amb.lfo.stop(); } catch (e) {} this._amb = null; } },
+  /* --- sparse taiko + koto bed, scheduled, no assets --- */
+  startMusic() {
+    if (!this.ctx || this._music) return;
+    const bus = this.bus('music'); if (!bus) return;
+    const scale = [220, 246.94, 293.66, 329.63, 392, 440, 493.88];
+    const taiko = (t, vol) => {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(96, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.22);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      o.connect(g).connect(bus); o.start(t); o.stop(t + 0.36);
+    };
+    const koto = (t, f, vol) => {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain(), bp = this.ctx.createBiquadFilter();
+      o.type = 'triangle'; o.frequency.value = f;
+      bp.type = 'bandpass'; bp.frequency.value = f * 2; bp.Q.value = 6;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+      o.connect(bp).connect(g).connect(bus); o.start(t); o.stop(t + 1.7);
+    };
+    let beat = 0;
+    const step = () => {
+      if (!this._music || !this.ctx) return;
+      const t = this.ctx.currentTime + 0.05;
+      if (beat % 4 === 0) taiko(t, 0.5);
+      if (beat % 8 === 6) taiko(t + 0.18, 0.25);
+      if (Math.random() < 0.55) koto(t + (beat % 2 ? 0.16 : 0), scale[Math.floor(Math.random() * scale.length)], 0.16);
+      beat++;
+      this._musicTimer = setTimeout(step, 620);
+    };
+    this._music = true; step();
+  },
+  stopMusic() { this._music = false; clearTimeout(this._musicTimer); },
+  victory() {
+    [0, 0.12, 0.26, 0.42].forEach((dt, i) => setTimeout(() => this.tone([392, 494, 587, 784][i], 0.5, 'triangle', 0.14), dt * 1000));
+  },
+  defeat() {
+    [0, 0.16, 0.36].forEach((dt, i) => setTimeout(() => this.tone([330, 262, 196][i], 0.8, 'sine', 0.16, [262, 196, 147][i]), dt * 1000));
+  },
+  announce() { this.tone(880, 0.16, 'triangle', 0.1); this.noise(0.1, 0.08, 900, 1.2); }
 };
 
 /* ================= Helpers ================= */
@@ -91,6 +194,81 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const lerp = (a, b, t) => a + (b - a) * t;
 const $ = id => document.getElementById(id);
 let bloodOn = true;
+
+/* ================= settings ================= */
+const Settings = { quality: 'medium', arena: 'sunset', shake: true, volMaster: 90, volMusic: 50, volSfx: 90 };
+function loadSettings() {
+  const s = store.get('bladeSettings', null);
+  if (s && typeof s === 'object') Object.assign(Settings, s);
+}
+function saveSettings() { store.set('bladeSettings', Settings); }
+function applySettings() {
+  applyQuality(Settings.quality);
+  setArena(Settings.arena);
+  Sound.volumes.master = Settings.volMaster / 100;
+  Sound.volumes.music = Settings.volMusic / 100;
+  Sound.volumes.sfx = Settings.volSfx / 100;
+  Sound.applyVolumes();
+}
+
+/* ================= quality + arenas ================= */
+const QUALITY = {
+  low:    { label: 'Low',    pixelRatio: 1.0, shadow: 1024, particles: 0.45, embers: 60,  fill: 0.35, film: false },
+  medium: { label: 'Medium', pixelRatio: 1.5, shadow: 2048, particles: 1.0,  embers: 160, fill: 0.5,  film: true },
+  high:   { label: 'High',   pixelRatio: 2.0, shadow: 3072, particles: 1.35, embers: 240, fill: 0.6,  film: true }
+};
+let quality = 'medium';
+function applyQuality(q) {
+  quality = QUALITY[q] ? q : 'medium';
+  const preset = QUALITY[quality];
+  if (!webglOK) return;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatio));
+  const L = scene.userData.lights;
+  if (L && L.sun) {
+    const sh = L.sun.shadow;
+    if (sh.mapSize.x !== preset.shadow) {
+      sh.mapSize.set(preset.shadow, preset.shadow);
+      if (sh.map) { sh.map.dispose(); sh.map = null; }     // force a new shadow map
+    }
+    sh.radius = quality === 'high' ? 2.5 : 1.2;
+  }
+  if (L && L.fill) L.fill.intensity = preset.fill;
+  const grain = document.getElementById('grain'), grade = document.getElementById('grade');
+  if (grain) grain.style.display = preset.film ? '' : 'none';
+  if (grade) grade.style.display = preset.film ? '' : 'none';
+  particleBudget = preset.particles;
+  emberCap = preset.embers;
+  if (scene.userData.embers) scene.userData.embers.geometry.setDrawRange(0, emberCap);
+  resizeRenderer();
+}
+let particleBudget = 1, emberCap = 160;
+
+const ARENAS = {
+  sunset: { label: 'Sunset Dojo', sun: 0xffcf9a, sunI: 1.35, hemiSky: 0xb9c4f0, hemiI: 0.8, amb: 0.18,
+            fog: 0x9b5f52, fogNear: 24, fogFar: 115, sky: 0xffffff, exposure: 1.05, lantern: 1.5, sunDisc: 0xffe9b0 },
+  day:    { label: 'Bamboo Grove', sun: 0xfff4dc, sunI: 1.85, hemiSky: 0xcfe4ff, hemiI: 1.05, amb: 0.3,
+            fog: 0xa9c3bb, fogNear: 34, fogFar: 150, sky: 0xffffff, exposure: 1.0, lantern: 0.35, sunDisc: 0xffffff },
+  night:  { label: 'Moonlit Castle', sun: 0x9db8ff, sunI: 0.5, hemiSky: 0x36436b, hemiI: 0.42, amb: 0.1,
+            fog: 0x0b1220, fogNear: 16, fogFar: 88, sky: 0x35405e, exposure: 1.25, lantern: 2.4, sunDisc: 0xdfe8ff }
+};
+let arena = 'sunset';
+function setArena(key) {
+  const a = ARENAS[key] || ARENAS.sunset;
+  arena = ARENAS[key] ? key : 'sunset';
+  if (!webglOK || !scene) return arena;
+  const L = scene.userData.lights;
+  if (scene.fog) { scene.fog.color.setHex(a.fog); scene.fog.near = a.fogNear; scene.fog.far = a.fogFar; }
+  if (L) {
+    L.sun.color.setHex(a.sun); L.sun.intensity = a.sunI;
+    L.hemi.color.setHex(a.hemiSky); L.hemi.intensity = a.hemiI;
+    L.amb.intensity = a.amb;
+    if (L.lantern) L.lantern.intensity = a.lantern;
+    if (L.sunDisc) L.sunDisc.material.color.setHex(a.sunDisc);
+  }
+  if (scene.userData.sky) scene.userData.sky.material.color.setHex(a.sky);
+  if (renderer) renderer.toneMappingExposure = a.exposure;
+  return arena;
+}
 
 /* ================= World ================= */
 let splatCtx, splatTex;
@@ -332,10 +510,10 @@ function buildWorld() {
   }
 
   /* ================= lighting ================= */
-  scene.add(new THREE.HemisphereLight(0xb9c4f0, 0x4e3a2b, 0.8));
-  scene.add(new THREE.AmbientLight(0xffe6c8, 0.18));
+  const amb = new THREE.AmbientLight(0xffe6c8, 0.18); scene.add(amb);
   const fill = new THREE.DirectionalLight(0xbfd4ff, 0.5);   // front fill so fighters pop
   fill.position.set(-2, 5, 12); scene.add(fill);
+  const hemi = new THREE.HemisphereLight(0xb9c4f0, 0x4e3a2b, 0.8); scene.add(hemi);
   const sunLight = new THREE.DirectionalLight(0xffcf9a, 1.35);
   sunLight.position.set(12, 14, 7);
   sunLight.castShadow = true;
@@ -349,6 +527,71 @@ function buildWorld() {
   // cool rim light from behind: carves the silhouettes out of the warm backdrop
   const rim = new THREE.DirectionalLight(0x9ec8ff, 0.6);
   rim.position.set(-6, 8, -16); scene.add(rim);
+
+  // handles for the quality/time-of-day systems
+  scene.userData.lights = { sun: sunLight, hemi, amb, fill, bounce, rim, sunDisc: sun, halo };
+  scene.userData.sky = sky;
+
+  /* ================= stone path, bamboo, hanging lanterns ================= */
+  (function stonePath() {
+    const slabMat = new THREE.MeshStandardMaterial({ map: stoneTexture(), color: 0x8d9298, roughness: 0.94 });
+    for (let i = -7; i <= 7; i++) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(rand(0.85, 1.25), 0.06, rand(0.6, 0.95)), slabMat);
+      slab.position.set(rand(-0.3, 0.3), 0.035, i * 0.95);
+      slab.rotation.y = rand(-0.06, 0.06);
+      slab.receiveShadow = true; scene.add(slab);
+    }
+  })();
+  (function bambooGrove() {
+    const caneM = new THREE.MeshStandardMaterial({ color: 0x6f8f3a, roughness: 0.72 });
+    const leafM = new THREE.MeshStandardMaterial({ color: 0x3f5f28, roughness: 0.85, side: THREE.DoubleSide });
+    for (let c = 0; c < 3; c++) {
+      const bx = c === 0 ? -17 : c === 1 ? 18 : -21, bz = c === 0 ? -6 : c === 1 ? -8 : 6;
+      const group = new THREE.Group();
+      for (let i = 0; i < 9; i++) {
+        const h = rand(5, 9);
+        const cane = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, h, 6), caneM);
+        cane.position.set(rand(-1.6, 1.6), h / 2, rand(-1.4, 1.4));
+        cane.rotation.z = rand(-0.08, 0.08); cane.castShadow = true;
+        group.add(cane);
+        for (let l = 0; l < 3; l++) {
+          const leaf = new THREE.Mesh(new THREE.PlaneGeometry(rand(0.5, 0.9), rand(0.3, 0.5)), leafM);
+          leaf.position.set(cane.position.x + rand(-0.4, 0.4), h - rand(0.2, 1.6), cane.position.z + rand(-0.4, 0.4));
+          leaf.rotation.set(rand(-0.6, 0.6), rand(0, 3), rand(-0.5, 0.5));
+          group.add(leaf);
+        }
+      }
+      group.position.set(bx, 0, bz); scene.add(group);
+    }
+    // low grass tufts around the arena edge
+    const grassM = new THREE.MeshStandardMaterial({ color: 0x4a6b30, roughness: 0.95, side: THREE.DoubleSide });
+    for (let i = 0; i < 90; i++) {
+      const tuft = new THREE.Mesh(new THREE.PlaneGeometry(rand(0.14, 0.3), rand(0.2, 0.45)), grassM);
+      const a = rand(0, Math.PI * 2), r = rand(6.5, 15);
+      tuft.position.set(Math.cos(a) * r, 0.15, Math.sin(a) * r * 0.7 - 1);
+      tuft.rotation.y = rand(0, 3.14);
+      scene.add(tuft);
+    }
+  })();
+  (function hangingLanterns() {
+    const paper = new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xff9a3c, emissiveIntensity: 1.1, roughness: 0.8 });
+    const poleM = new THREE.MeshStandardMaterial({ color: 0x2a1f18, roughness: 0.9 });
+    const spots = [[-6.5, -3.2], [6.5, -3.2]];
+    spots.forEach(([x, z], i) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.1, 8), poleM);
+      pole.position.set(x, 1.55, z); pole.castShadow = true; scene.add(pole);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), poleM);
+      arm.rotation.z = Math.PI / 2; arm.position.set(x + (x < 0 ? 0.32 : -0.32), 3.05, z); scene.add(arm);
+      const lx = x + (x < 0 ? 0.62 : -0.62);
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.34, 10), paper);
+      lamp.position.set(lx, 2.78, z); scene.add(lamp);
+      if (i === 0) {
+        const glow = new THREE.PointLight(0xffb066, 1.5, 9, 2);
+        glow.position.set(lx, 2.7, z); scene.add(glow);
+        scene.userData.lights.lantern = glow;
+      }
+    });
+  })();
 
   /* ================= ground ================= */
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 60),
@@ -561,7 +804,12 @@ function initParticles() {
   const pts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.08, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }));
   pts.frustumCulled = false; scene.add(pts);
 }
+let particleSkip = 0;
 function spawnP(x, y, z, vx, vy, vz, life, r, g, b, blood) {
+  if (particleBudget < 1) {                       // low quality: thin the effects out
+    particleSkip = (particleSkip + particleBudget) % 1;
+    if (particleSkip > particleBudget) return;
+  }
   for (let i = 0; i < MAXP; i++) {
     const p = parts[i];
     if (!p.alive) {
@@ -630,6 +878,7 @@ function initEmbers() {
     opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
   const pts = new THREE.Points(emberGeo, m);
   pts.frustumCulled = false; scene.add(pts);
+  pts.geometry.setDrawRange(0, emberCap); scene.userData.embers = pts;
 }
 function updateEmbers(dt, t) {
   if (!emberGeo) return;
@@ -840,7 +1089,7 @@ function buildFighter(colors) {
 
   // curved blade: chain of pivots gives the sori
   let bladePivot = sword;
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 8; i++) {
     const seg = new THREE.Group();
     seg.position.x = i === 0 ? 0.155 : 0.088;
     seg.rotation.z = 0.026;
@@ -855,6 +1104,24 @@ function buildFighter(colors) {
   const kissaki = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.085, 4), steel);
   kissaki.rotation.z = -Math.PI / 2; kissaki.position.x = 0.05; bladePivot.add(kissaki);
   const tip = new THREE.Object3D(); tip.position.x = 0.085; bladePivot.add(tip); rig.swordTip = tip;
+
+  // ---- blade trail ribbon (16 samples = one whoosh) ----
+  const TB = 16;
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TB * 2 * 3), 3));
+  const tIdx = [];
+  for (let i = 0; i < TB - 1; i++) {
+    const a = i * 2, b = i * 2 + 1, c = i * 2 + 2, d = i * 2 + 3;
+    tIdx.push(a, b, c, b, d, c);
+  }
+  trailGeo.setIndex(tIdx);
+  trailGeo.setDrawRange(0, 0);
+  const trailMat = new THREE.MeshBasicMaterial({ color: 0xcfe9ff, transparent: true, opacity: 0.3,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, fog: false });
+  const trailMesh = new THREE.Mesh(trailGeo, trailMat);
+  trailMesh.frustumCulled = false; trailMesh.visible = false;
+  scene.add(trailMesh);
+  rig.trail = { mesh: trailMesh, geo: trailGeo, mat: trailMat };
   armR.hand.rotation.z = -0.3;
 
   // saya (scabbard) worn in the obi
@@ -906,6 +1173,59 @@ function buildFighter(colors) {
 }
 
 /* ================= Fighter logic ================= */
+/* ================= combat data =================
+   Every move has a wind-up, a cut and a recovery. The cut is the only part
+   that can connect, and connection is decided by the blade itself (see
+   bladeCheck) rather than by a distance number. */
+const ATTACKS = {
+  light1:  { key: 'light1',  label: 'Diagonal cut',  pose: 'light',    height: 'mid',
+             wind: 0.085, cut: 0.085, rec: 0.16, dmg: [7, 10],  cost: 10, cd: 0.24, stagger: 0.18, poise: 1,
+             chain: 'light2' },
+  light2:  { key: 'light2',  label: 'Back cut',      pose: 'light2',   height: 'mid',
+             wind: 0.070, cut: 0.085, rec: 0.16, dmg: [8, 11],  cost: 10, cd: 0.24, stagger: 0.18, poise: 1,
+             chain: 'light3' },
+  light3:  { key: 'light3',  label: 'Finishing cut', pose: 'light3',   height: 'mid',
+             wind: 0.110, cut: 0.095, rec: 0.25, dmg: [12, 16], cost: 14, cd: 0.40, stagger: 0.30, poise: 2,
+             chain: null },
+  heavy:   { key: 'heavy',   label: 'Heavy slash',   pose: 'heavy',    height: 'mid',
+             wind: 0.215, cut: 0.115, rec: 0.30, dmg: [19, 26], cost: 26, cd: 0.68, stagger: 0.46, poise: 3,
+             guardBreak: true, chain: null },
+  overhead:{ key: 'overhead',label: 'Overhead cut',  pose: 'overhead', height: 'high',
+             wind: 0.155, cut: 0.100, rec: 0.24, dmg: [15, 20], cost: 18, cd: 0.52, stagger: 0.34, poise: 2,
+             chain: null },
+  low:     { key: 'low',     label: 'Low sweep',     pose: 'low',      height: 'low',
+             wind: 0.115, cut: 0.095, rec: 0.22, dmg: [9, 13],  cost: 15, cd: 0.45, stagger: 0.30, poise: 1,
+             chain: null },
+  dash:    { key: 'dash',    label: 'Lunging thrust',pose: 'dash',     height: 'mid',
+             wind: 0.055, cut: 0.140, rec: 0.16, dmg: [14, 19], cost: 30, cd: 0.85, stagger: 0.34, poise: 2,
+             chain: null }
+};
+for (const k in ATTACKS) {
+  const a = ATTACKS[k];
+  a.end = a.wind + a.cut + a.rec;
+  // the blade is a real swept volume: it can connect from the start of the
+  // wind-up release all the way through the follow-through, but only once
+  a.hit = [a.wind * 0.8, a.end];
+  if (!a.height) a.height = 'mid';
+}
+
+/* closest distance between two 3D segments (px-pq and rx-rq) */
+const _sv = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3() };
+function segSegDist(p1, q1, p2, q2) {
+  const u = new THREE.Vector3().subVectors(q1, p1);
+  const v = new THREE.Vector3().subVectors(q2, p2);
+  const w = new THREE.Vector3().subVectors(p1, p2);
+  const a = u.dot(u), b = u.dot(v), c = v.dot(v), d = u.dot(w), e = v.dot(w);
+  const D = a * c - b * b;
+  let sc, tc;
+  if (D < 1e-8) { sc = 0; tc = (b > c ? d / b : e / c); }
+  else { sc = (b * e - c * d) / D; tc = (a * e - b * d) / D; }
+  sc = clamp(sc, 0, 1); tc = clamp(tc, 0, 1);
+  // one refinement pass after clamping
+  const d1 = new THREE.Vector3().copy(w).addScaledVector(u, sc).addScaledVector(v, -tc);
+  return d1.length();
+}
+
 class Fighter {
   constructor(x, facing, colors, name) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
@@ -913,10 +1233,15 @@ class Fighter {
     this.hp = 100; this.maxHp = 100; this.stamina = 100;
     this.state = 'idle'; this.stateT = 0; this.walkT = 0;
     this.onGround = true; this.hasHit = false;
-    this.blockStart = -9; this.blocking = false;
+    this.blockStart = -9; this.blocking = false; this.guard = 'high';
     this.koRot = 0; this.dead = false;
     this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0;
     this.dripT = 0; this.landT = 0; this.flashT = 0;
+    this.atk = null; this.comboStep = 0; this.buffer = null; this.bufferT = 0;
+    this.staggerT = 0; this.dodgeT = 0; this.invulnT = 0;
+    this.counterT = 0; this.exhaustT = 0; this.stepPhase = 0;
+    this.prevTip = new THREE.Vector3(); this.curTip = new THREE.Vector3();
+    this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.rig = webglOK ? buildFighter(colors) : null;
     this.syncRig();
   }
@@ -928,137 +1253,278 @@ class Fighter {
   reset(x, facing) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
     this.hp = this.maxHp; this.stamina = 100; this.state = 'idle'; this.stateT = 0;
-    this.hasHit = false; this.blocking = false; this.koRot = 0; this.dead = false;
-    this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0; this.landT = 0; this.flashT = 0;
+    this.hasHit = false; this.blocking = false; this.guard = 'high';
+    this.koRot = 0; this.dead = false;
+    this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0;
+    this.landT = 0; this.flashT = 0; this.atk = null; this.comboStep = 0; this.buffer = null; this.bufferT = 0;
+    this.staggerT = 0; this.dodgeT = 0; this.invulnT = 0; this.counterT = 0; this.exhaustT = 0;
+    this.trailPts.length = 0;
     if (this.rig) { this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
     this.syncRig();
   }
-  canAct() { return !this.dead && (this.state === 'idle' || this.state === 'walk' || this.state === 'jump' || this.state === 'block'); }
-  startAttack() {
-    if (!this.canAct() || this.attackCd > 0 || this.stamina < 14) return false;
+  canAct() {
+    return !this.dead && this.staggerT <= 0 && this.exhaustT <= 0 &&
+      (this.state === 'idle' || this.state === 'walk' || this.state === 'jump' || this.state === 'block');
+  }
+  /* queue an attack; a second press during a swing chains the next cut */
+  queueAttack(kind) {
+    this.buffer = kind || 'light';
+    this.bufferT = 0.26;                 // forgiving window, like a real fighting game
+    const ok = this.startAttack(this.buffer);
+    if (ok) { this.buffer = null; this.bufferT = 0; }
+    return ok;
+  }
+  startAttack(kind) {
+    if (this.dead) return false;
+    kind = kind || 'light';
+    const chaining = this.state === 'attack' && this.atk &&
+      this.stateT >= this.atk.wind + this.atk.cut * 0.6;
+    if (!chaining && (!this.canAct() || this.attackCd > 0)) return false;
+    let spec, step = this.comboStep;
+    if (kind === 'heavy') spec = ATTACKS.heavy;
+    else if (kind === 'overhead') spec = ATTACKS.overhead;
+    else if (kind === 'low') spec = ATTACKS.low;
+    else {
+      step = chaining ? Math.min(2, this.comboStep + 1) : 0;
+      spec = [ATTACKS.light1, ATTACKS.light2, ATTACKS.light3][step];
+    }
+    if (this.stamina < spec.cost) { Sound.fail(); return false; }
+    this.stamina -= spec.cost;
+    this.comboStep = step;
     this.state = 'attack'; this.stateT = 0; this.hasHit = false; this.blocking = false;
-    this.stamina -= 14; this.attackCd = 0.42; Sound.whoosh(); return true;
+    this.atk = spec; this.attackCd = spec.cd; this.buffer = null; this.bufferT = 0;
+    this.trailPts.length = 0;
+    // heavy and sweeping cuts step into the target — weight goes forward
+    if (spec.pose === 'heavy') this.vx = this.facing * 1.4;
+    else if (spec.pose === 'low') this.vx = this.facing * 3.2;
+    else if (spec.pose === 'overhead') this.vx = this.facing * 1.0;
+    Sound.swing(spec.key);
+    return true;
   }
   startDash() {
-    if (!this.canAct() || this.dashCd > 0 || this.stamina < 30 || !this.onGround) return false;
-    this.state = 'dash'; this.stateT = 0; this.hasHit = false; this.blocking = false;
-    this.stamina -= 30; this.dashCd = 0.9; this.vx = this.facing * 10; Sound.whoosh(); return true;
+    if (!this.canAct() || this.dashCd > 0 || this.stamina < ATTACKS.dash.cost || !this.onGround) return false;
+    this.stamina -= ATTACKS.dash.cost; this.dashCd = ATTACKS.dash.cd;
+    this.state = 'attack'; this.stateT = 0; this.hasHit = false; this.blocking = false;
+    this.atk = ATTACKS.dash; this.attackCd = ATTACKS.dash.cd; this.comboStep = 0;
+    this.vx = this.facing * 9.5; this.trailPts.length = 0;
+    Sound.swing('dash');
+    return true;
   }
-  setBlock(on) {
+  /* backstep with a short invulnerability window */
+  startDodge() {
+    if (!this.canAct() || this.dashCd > 0 || this.stamina < 18 || !this.onGround) return false;
+    this.stamina -= 18; this.dashCd = 0.55;
+    this.state = 'dodge'; this.stateT = 0; this.dodgeT = 0.34; this.invulnT = 0.2;
+    this.vx = -this.facing * 7.5; this.blocking = false;
+    Sound.dodge();
+    return true;
+  }
+  setBlock(on, guard) {
     if (this.dead) return;
     if (on && this.canAct() && this.stamina > 4) {
       if (!this.blocking) this.blockStart = Game.time;
-      this.blocking = true; if (this.state !== 'jump') this.state = 'block';
-    } else if (!on && this.blocking) { this.blocking = false; if (this.state === 'block') this.state = 'idle'; }
+      this.blocking = true;
+      this.guard = guard === 'low' ? 'low' : 'high';
+      if (this.state !== 'jump') this.state = 'block';
+    } else if (!on && this.blocking) {
+      this.blocking = false;
+      if (this.state === 'block') this.state = 'idle';
+    }
   }
   woundPos(out) { if (this.rig) this.rig.wound.getWorldPosition(out); else out.set(this.x, 1.2, 0); return out; }
-  takeHit(dmg, attacker, isDash) {
+
+  /* the blade is the hitbox: it must actually sweep through the opponent */
+  sampleBlade() {
+    if (!this.rig) return false;
+    this.rig.group.updateMatrixWorld(true);
+    this.prevTip.copy(this.curTip);
+    this.rig.sword.getWorldPosition(this.curHilt);
+    this.rig.swordTip.getWorldPosition(this.curTip);
+    return true;
+  }
+  bladeCheck(opp) {
+    if (!this.rig || !opp.rig) return false;
+    const a = _sv.a.set(opp.x, 0.58, 0), b = _sv.b.set(opp.x, 1.70, 0);
+    const dBlade = segSegDist(this.curHilt, this.curTip, a, b);
+    const dSweep = segSegDist(this.prevTip, this.curTip, a, b);
+    return Math.min(dBlade, dSweep) <= 0.38;   // blade + body radius
+  }
+
+  takeHit(dmg, attacker, atk) {
     if (this.dead) return { result: 'none' };
+    atk = atk || ATTACKS.light1;
     const wp = new THREE.Vector3(); this.woundPos(wp);
-    const parried = this.blocking && (Game.time - this.blockStart) < 0.22;
-    if (this.blocking && this.stamina > 0) {
-      this.stamina = Math.max(0, this.stamina - (isDash ? 26 : 14));
-      this.vx = attacker.facing * (isDash ? 3 : 1.6);
+    if (this.invulnT > 0) { Sound.whiff(); return { result: 'dodged', dmg: 0 }; }
+    const height = atk.height || 'mid';
+    // high guard stops high + mid; low guard stops low + mid
+    const guardMatch = this.guard === 'high' ? height !== 'low' : height !== 'high';
+    const parried = this.blocking && guardMatch && (Game.time - this.blockStart) < 0.18;
+
+    if (this.blocking && guardMatch && this.stamina > 0) {
+      this.stamina = Math.max(0, this.stamina - (atk.guardBreak ? 42 : 15));
+      this.vx = attacker.facing * (atk.guardBreak ? 2.4 : 1.5);
+      if (this.stamina <= 0) {
+        // GUARD BREAK — the arms give way and the body is wide open
+        this.blocking = false; this.state = 'stagger'; this.stateT = 0; this.staggerT = 0.75;
+        this.vx = attacker.facing * 3.4;
+        Sound.guardBreak(); spawnSparks(wp.x, wp.y, wp.z, 34);
+        Game.shake(0.16); Game.hitstop(0.1);
+        Game.stats.guardBreaks++;
+        showCombo('GUARD BREAK!', '#f43f5e');
+        return { result: 'guardbreak', dmg: 0 };
+      }
       if (parried) {
-        Sound.parry(); spawnSparks(wp.x, wp.y, wp.z, 22);
-        attacker.state = 'hit'; attacker.stateT = 0; attacker.vx = attacker.facing * -2.2;
-        Game.shake(0.06); Game.hitstop(0.09); Game.stats.parries++;
-        showCombo('PARRY! COUNTER NOW!', '#fbbf24');
+        // PERFECT PARRY — the attacker is thrown off balance, you get a free window
+        Sound.parry(); spawnSparks(wp.x, wp.y, wp.z, 26);
+        attacker.state = 'stagger'; attacker.stateT = 0; attacker.staggerT = 0.5;
+        attacker.vx = attacker.facing * -2.0; attacker.atk = null; attacker.blocking = false;
+        Game.shake(0.07); Game.hitstop(0.11);
+        this.counterT = 1.1;
+        Game.stats.parries++;
+        showCombo('PERFECT PARRY — COUNTER!', '#fbbf24');
         return { result: 'parry', dmg: 0 };
       }
       Sound.clang(); spawnSparks(wp.x, wp.y, wp.z, 12);
       Game.shake(0.04); Game.hitstop(0.04);
-      this.hp = Math.max(0, this.hp - dmg * 0.15);
-      return { result: 'blocked', dmg: dmg * 0.15 };
+      // a blocked heavy still hurts: guards wear down under committed blows
+      const chip = dmg * (atk.guardBreak ? 0.3 : 0.15);
+      this.hp = Math.max(0, this.hp - chip);
+      return { result: 'blocked', dmg: chip };
     }
-    // Clean hit — BLOOD
+
+    /* clean hit — BLOOD */
     this.hp = Math.max(0, this.hp - dmg);
     this.blocking = false;
     this.state = 'hit'; this.stateT = 0;
-    this.vx = attacker.facing * (isDash ? 4.2 : 2.6);
+    this.atk = null; this.comboStep = 0;
+    this.staggerT = atk.stagger || 0.2;
+    this.vx = attacker.facing * (atk.poise >= 3 ? 4.2 : 2.6);
     if (!this.onGround) this.vy = 2;
     this.flashT = 0.16;
-    // light the body up immediately: hitstop freezes posing for a few frames,
-    // and the impact should be visible during that freeze
     if (this.rig && this.rig.flashMats) {
       for (let i = 0; i < this.rig.flashMats.length; i++) this.rig.flashMats[i].emissive.setRGB(0.55, 0.06, 0.04);
     }
     if (impactFlash) {
       impactFlash.classList.remove('on'); void impactFlash.offsetWidth; impactFlash.classList.add('on');
     }
-    Sound.bloodHit();
-    spawnBlood(wp.x, wp.y, wp.z, attacker.facing, isDash ? 60 : 38, isDash ? 5 : 3.6);
+    if (atk.poise >= 3) Sound.bloodHeavy(); else Sound.bloodHit();
+    spawnBlood(wp.x, wp.y, wp.z, attacker.facing, atk.poise >= 3 ? 62 : 38, atk.poise >= 3 ? 5 : 3.6);
     splat(this.x + attacker.facing * 0.4, rand(-0.3, 0.3), rand(0.25, 0.5));
-    Game.shake(isDash ? 0.14 : 0.09); Game.hitstop(isDash ? 0.09 : 0.06);
+    Game.shake(atk.poise >= 3 ? 0.15 : 0.09); Game.hitstop(atk.poise >= 3 ? 0.1 : 0.06);
     if (this.rig) this.rig.wound.scale.setScalar(0.25 + (1 - this.hp / this.maxHp) * 1.5);
-    attacker.combo++; attacker.comboT = 1.4;
-    if (attacker.combo >= 2) showCombo(attacker.combo + ' HIT COMBO!', '#22d3ee');
+    attacker.combo++; attacker.comboT = 1.5;
+    Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
+    if (attacker.combo >= 2) showCombo(attacker.combo + ' HIT COMBO', '#22d3ee');
     if (this.hp <= 0) {
       this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
       Sound.ko(); Game.shake(0.22);
+      startCinematic('ko', this.x);
       spawnBlood(this.x, 1.0, 0, attacker.facing, 130, 6);
       splat(this.x + attacker.facing * 0.8, 0, 1.1); splat(this.x - attacker.facing * 0.5, rand(-0.6, 0.6), 0.7);
     }
     return { result: 'hit', dmg };
   }
+
   update(dt, opp) {
     this.stateT += dt;
     this.landT = Math.max(0, this.landT - dt);
     this.flashT = Math.max(0, this.flashT - dt);
-    this.attackCd = Math.max(0, this.attackCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
+    this.attackCd = Math.max(0, this.attackCd - dt);
+    this.dashCd = Math.max(0, this.dashCd - dt);
+    this.staggerT = Math.max(0, this.staggerT - dt);
+    this.dodgeT = Math.max(0, this.dodgeT - dt);
+    this.invulnT = Math.max(0, this.invulnT - dt);
+    this.counterT = Math.max(0, this.counterT - dt);
+    this.exhaustT = Math.max(0, this.exhaustT - dt);
     this.comboT -= dt; if (this.comboT <= 0) this.combo = 0;
-    const regen = this.blocking ? 6 : (this.state === 'attack' || this.state === 'dash' ? 4 : 20);
+
+    const regen = this.exhaustT > 0 ? 26 : (this.blocking ? 7 : (this.state === 'attack' ? 4 : (this.state === 'walk' ? 15 : 20)));
     this.stamina = clamp(this.stamina + regen * dt, 0, 100);
+    if (this.stamina <= 0.5 && this.exhaustT <= 0 && this.state !== 'attack') {
+      this.exhaustT = 0.85; this.blocking = false; Sound.exhaust();
+    }
     if (this.canAct() && this.state !== 'block') this.facing = opp.x >= this.x ? 1 : -1;
+
+    // a queued press fires as soon as the fighter can act again
+    if (this.buffer) {
+      this.bufferT = (this.bufferT || 0) - dt;
+      if (this.bufferT <= 0) this.buffer = null;
+      else if (this.state !== 'attack' && this.canAct()) {
+        const b = this.buffer;
+        if (this.startAttack(b)) this.buffer = null;
+      }
+    }
 
     switch (this.state) {
       case 'attack': {
+        const a = this.atk; if (!a) { this.state = 'idle'; break; }
         const t = this.stateT;
-        // Bloody blade trail during the swing
-        if (this.rig && t > 0.08 && t < 0.22 && bloodOn) {
-          const tp = new THREE.Vector3(); this.rig.swordTip.getWorldPosition(tp);
-          spawnP(tp.x, tp.y, tp.z, rand(-0.3, 0.3), rand(-0.5, 0.2), rand(-0.3, 0.3), 0.35, 0.55, 0.05, 0.04, true);
+        this.sampleBlade();
+        // blood on the blade while it is inside the cut
+        if (this.rig && t > a.wind && t < a.wind + a.cut && bloodOn) {
+          const tp = this.curTip;
+          spawnP(tp.x, tp.y, tp.z, rand(-0.3, 0.3), rand(-0.5, 0.2), rand(-0.3, 0.3), 0.32, 0.55, 0.05, 0.04, true);
         }
-        if (t > 0.10 && t < 0.20 && !this.hasHit) {
-          if (Math.abs(opp.x - this.x) < 1.15 && Math.abs(opp.y - this.y) < 1.3 && !opp.dead) {
+        if (t >= a.hit[0] && t <= a.hit[1] && !this.hasHit && !opp.dead) {
+          if (this.bladeCheck(opp)) {
             this.hasHit = true;
-            const r = opp.takeHit(rand(9, 13), this, false);
-            if (r.result === 'hit') Game.stats.hits++;
+            const countering = this.counterT > 0;
+            const dmg = rand(a.dmg[0], a.dmg[1]) * (countering ? 1.6 : 1);
+            const r = opp.takeHit(dmg, this, countering ? Object.assign({}, a, { guardBreak: true, poise: 3 }) : a);
+            if (r.result === 'hit') {
+              Game.stats.hits++;
+              if (countering) { Game.stats.counters++; showCombo('COUNTER ' + Math.round(dmg), '#f59e0b'); Sound.counter(); this.counterT = 0; }
+            }
+            if (r.result === 'guardbreak') Game.stats.guardBreaks++;
           }
         }
-        if (t > 0.38) this.state = 'idle';
-        break;
-      }
-      case 'dash': {
-        if (this.stateT > 0.05 && this.stateT < 0.22 && !this.hasHit) {
-          if (Math.abs(opp.x - this.x) < 1.0 && Math.abs(opp.y - this.y) < 1.1 && !opp.dead) {
-            this.hasHit = true;
-            const r = opp.takeHit(rand(14, 19), this, true);
-            if (r.result === 'hit') Game.stats.hits++;
-          }
+        // cancel the recovery into the next cut of the chain
+        if (this.buffer && t >= a.wind + a.cut * 0.6) {
+          const next = this.buffer; this.buffer = null;
+          if (this.startAttack(next)) break;
         }
-        if (this.stateT > 0.26) { this.state = 'idle'; this.vx *= 0.4; }
+        if (t >= a.end) { this.state = 'idle'; this.atk = null; this.buffer = null; if (opp.dead) this.vx *= 0.2; }
         break;
       }
-      case 'hit': if (this.stateT > 0.28 && this.onGround) this.state = 'idle'; break;
-      case 'ko': this.koRot = clamp(this.koRot + dt * 2.6, 0, Math.PI / 2 - 0.08); break;
+      case 'hit':
+        if (this.stateT > Math.max(0.2, this.staggerT * 0.5) && this.onGround) this.state = 'idle';
+        break;
+      case 'stagger':
+        if (this.stateT > 0.55) this.state = 'idle';
+        break;
+      case 'dodge':
+        if (this.stateT > 0.34) { this.state = 'idle'; this.vx *= 0.3; }
+        break;
+      case 'ko': this.koRot = clamp(this.koRot + dt * 4.4, 0, Math.PI / 2 - 0.08); break;
     }
+
+    // footsteps
+    if (this.state === 'walk' && this.onGround) {
+      this.stepPhase += dt * Math.abs(this.vx) * 1.55;
+      if (this.stepPhase > Math.PI) { this.stepPhase -= Math.PI; Sound.footstep(); }
+    }
+
     // Gravity / jump
     if (!this.onGround || this.y > 0) {
       this.vy -= 20 * dt; this.y += this.vy * dt;
       if (this.y <= 0) {
         this.y = 0; this.vy = 0; this.onGround = true; this.landT = 0.22;
-        // dust kicked up on touchdown
         for (let i = 0; i < 10; i++) {
           spawnP(this.x + rand(-0.18, 0.18), 0.03, rand(-0.16, 0.16),
             rand(-0.9, 0.9), rand(0.15, 0.8), rand(-0.5, 0.5), 0.45, 0.42, 0.36, 0.28, false);
-        } if (this.state === 'jump') this.state = 'idle'; }
+        }
+        Sound.footstep(true);
+        if (this.state === 'jump') this.state = 'idle';
+      }
     }
     this.x += this.vx * dt;
     this.x = clamp(this.x, -8.5, 8.5);
     if (this.state === 'walk') this.walkT += dt * 9;
-    if (this.state === 'hit' || this.state === 'ko' || this.state === 'block') this.vx -= this.vx * Math.min(1, 8 * dt);
-    if (Math.abs(this.vx) < 0.05 && this.state !== 'walk' && this.state !== 'dash') this.vx = 0;
+    if (this.state === 'hit' || this.state === 'ko' || this.state === 'block' ||
+        this.state === 'stagger' || this.state === 'dodge') this.vx -= this.vx * Math.min(1, 8 * dt);
+    if (Math.abs(this.vx) < 0.05 && this.state !== 'walk' && this.state !== 'attack') this.vx = 0;
+    if (this.state !== 'attack') this.sampleBlade();
+
     // Blood drips when badly wounded
     this.dripT -= dt;
     if (bloodOn && !this.dead && this.hp < 55 && this.dripT <= 0) {
@@ -1071,43 +1537,166 @@ class Fighter {
   jump() {
     if (this.canAct() && this.onGround && this.state !== 'block') {
       this.vy = 7.2; this.onGround = false; this.state = 'jump'; Sound.jump();
+      return true;
     }
+    return false;
   }
 }
 
-/* ================= AI ================= */
+/* ================= AI =================
+   The ronin watches: it reads the height of your last cut, how often you swing
+   and what you leave open, then answers with the counter it thinks will land.
+   Every answer goes through a reaction delay, so it can be beaten. */
 const DIFFS = {
-  easy:   { react: 0.55, aggro: 0.35, blockChance: 0.25, dashChance: 0.08, name: 'RONIN' },
-  normal: { react: 0.38, aggro: 0.55, blockChance: 0.45, dashChance: 0.16, name: 'RONIN' },
-  hard:   { react: 0.22, aggro: 0.75, blockChance: 0.65, dashChance: 0.28, name: 'SHOGUN' }
+  easy:   { react: 0.55, aggro: 0.46, blockChance: 0.22, parryChance: 0.02, dodgeChance: 0.06,
+            punishChance: 0.18, spacing: 1.48, mistake: 0.55, name: 'RONIN' },
+  normal: { react: 0.30, aggro: 0.56, blockChance: 0.55, parryChance: 0.16, dodgeChance: 0.20,
+            punishChance: 0.55, spacing: 1.18, mistake: 0.15, name: 'RONIN' },
+  hard:   { react: 0.16, aggro: 0.58, blockChance: 0.80, parryChance: 0.34, dodgeChance: 0.36,
+            punishChance: 0.90, spacing: 1.06, mistake: 0.03, name: 'SHOGUN' }
 };
 class AI {
-  constructor(fighter, diff) { this.f = fighter; this.d = DIFFS[diff]; this.think = 0; this.plan = 'approach'; }
+  constructor(fighter, diff) {
+    this.f = fighter; this.diff = diff || 'normal';
+    this.d = Object.assign({}, DIFFS[this.diff]);   // per-instance, tuning never leaks
+    this.think = 0; this.plan = 'approach';
+    this.seenAtk = null; this.reactT = 0; this.punishT = 0; this.blockT = 0;
+    this.guard = 'high'; this.defendPlan = null;
+    this.heights = { high: 0, mid: 0, low: 0 };   // what the player actually throws
+    this.oppAttackCount = 0; this.aggroT = 0;
+    this.stats = { attacks: 0, blocks: 0, parries: 0, dodges: 0, punishes: 0 };
+    this.dummy = false;          // training mode: no attacks, no guard
+  }
+  /* stance held while waiting: reads the player's habits, not the future */
+  guardStance() {
+    return this.heights.low > this.heights.high ? 'low' : 'high';
+  }
+  /* guard height chosen against a cut that has already started — the AI has to
+     read it, so weak opponents guess wrong far more often */
+  guardFor(atk) {
+    const h = atk && atk.height ? atk.height : 'mid';
+    if (Math.random() < this.d.mistake * 1.8) return this.guardStance() === 'low' ? 'high' : 'low';
+    if (h === 'high') return 'high';
+    if (h === 'low') return 'low';
+    return this.guardStance();
+  }
+  pickDefence(oppAtk, dist) {
+    const d = this.d, f = this.f;
+    if (f.stamina < 22) return Math.random() < 0.6 ? 'retreat' : null;
+    const h = oppAtk && oppAtk.height ? oppAtk.height : 'mid';
+    const guardRight = (h === 'mid') || (h === 'high' ? this.guardFor(oppAtk) === 'high' : this.guardFor(oppAtk) === 'low');
+    const heavy = oppAtk && oppAtk.guardBreak;
+    // a guard that does not match gets you hit, so dodge instead
+    if (!guardRight && Math.random() < d.dodgeChance + 0.3) return 'dodge';
+    if (heavy && Math.random() < d.dodgeChance + 0.15) return 'dodge';
+    // weighted choice so each difficulty really has its own character
+    const pParry = d.parryChance;
+    const pDodge = d.dodgeChance * (heavy ? 1.4 : 1);
+    const pBlock = d.blockChance * (guardRight ? 1 : 0.2);
+    const total = pParry + pDodge + pBlock;
+    const roll = Math.random();
+    if (roll > total) return Math.random() < 0.45 ? 'retreat' : null;   // froze up
+    if (roll < pParry) return 'parry';
+    if (roll < pParry + pDodge) return 'dodge';
+    return 'block';
+  }
+  chooseAttack(dist) {
+    const f = this.f, d = this.d;
+    const tired = Game.player && Game.player.stamina < 30;
+    const r = Math.random();
+    if (tired && f.stamina > 26 && r < 0.45) return 'heavy';          // punish stamina
+    if (dist < 1.05 && r < 0.22) return 'low';                        // sweep up close
+    if (dist > 1.15 && dist < 1.6 && r < 0.3 && f.stamina > 20) return 'overhead';
+    if (r < 0.16 && f.stamina > 28) return 'heavy';
+    return 'light';
+  }
   update(dt, opp) {
-    const f = this.f; if (f.dead || !Game.fighting) { f.setBlock(false); f.vx = 0; return; }
-    this.think -= dt;
+    const f = this.f, d = this.d;
+    if (f.dead || !Game.fighting) { f.setBlock(false); f.vx = 0; return; }
+    if (this.dummy || Game.training) {          // training dummy: holds ground, no guard
+      f.setBlock(false); f.vx = 0;
+      if (f.state === 'walk') f.state = 'idle';
+      return;
+    }
     const dist = Math.abs(opp.x - f.x);
-    const oppAttacking = opp.state === 'attack' || opp.state === 'dash';
-    if (this.think <= 0) {
-      this.think = this.d.react * rand(0.7, 1.3);
-      if (oppAttacking && dist < 2.4 && Math.random() < this.d.blockChance) { this.plan = 'block'; this.think = rand(0.25, 0.5); }
-      else if (dist > 1.6) this.plan = Math.random() < this.d.dashChance && f.stamina > 35 ? 'dash' : 'approach';
-      else if (dist < 0.9 && Math.random() < 0.3) this.plan = 'retreat';
-      else this.plan = Math.random() < this.d.aggro ? 'attack' : (Math.random() < 0.5 ? 'approach' : 'retreat');
-      if (Math.random() < 0.06 && f.onGround) f.jump();
+    const oppAtk = (opp.state === 'attack') ? opp.atk : null;
+
+    /* ---- observe ---- */
+    if (oppAtk && oppAtk !== this.seenAtk) {
+      this.seenAtk = oppAtk;
+      this.heights[oppAtk.height || 'mid'] += 1;
+      this.oppAttackCount++; this.aggroT = 1.6;
+      this.reactT = d.react * rand(0.7, 1.35);          // never instant
+      this.defendPlan = Math.random() < d.mistake ? null : this.pickDefence(oppAtk, dist);
     }
-    f.setBlock(this.plan === 'block' && f.stamina > 6);
-    if (this.plan === 'block') { f.vx = 0; return; }
-    if (this.plan === 'attack' && dist < 1.25) { f.vx = 0; f.startAttack(); this.plan = 'approach'; }
-    else if (this.plan === 'dash' && dist > 1.4 && dist < 5.5) { f.startDash(); this.plan = 'approach'; }
-    else if (this.plan === 'retreat') { f.vx = (f.x > opp.x ? 1 : -1) * 2.2; if (dist > 2.8) this.plan = 'approach'; }
-    else {
+    if (!oppAtk && this.seenAtk) {                        // swing ended: recovery
+      this.seenAtk = null;
+      this.punishT = Math.max(0.4, opp.stateT ? 0.55 : 0.45);
+    }
+    this.reactT = Math.max(0, this.reactT - dt);
+    this.punishT = Math.max(0, this.punishT - dt);
+    this.blockT = Math.max(0, this.blockT - dt);
+    this.aggroT = Math.max(0, this.aggroT - dt);
+    this.think -= dt;
+
+    /* ---- answer the swing ---- */
+    if (this.defendPlan && this.reactT <= 0 && dist < 2.2) {
+      const plan = this.defendPlan; this.defendPlan = null;
+      if (plan === 'parry') { f.setBlock(true, this.guardFor(oppAtk)); this.blockT = 0.14; this.stats.parries++; }
+      else if (plan === 'block') { f.setBlock(true, this.guardFor(oppAtk)); this.blockT = 0.42; this.stats.blocks++; }
+      else if (plan === 'dodge') { if (f.startDodge()) this.stats.dodges++; }
+      else if (plan === 'retreat') { f.vx = (f.x > opp.x ? 1 : -1) * 3.2; }
+    }
+
+    /* ---- guard lifecycle: hold it while committed, drop it after ---- */
+    if (this.blockT > 0 && f.blocking) { f.vx = 0; return; }
+    if (f.blocking && this.blockT <= 0) f.setBlock(false);
+
+    /* ---- decide ---- */
+    // never start a swing while a threat still needs an answer
+    const answering = (this.defendPlan !== null) || (oppAtk && this.reactT > 0 && dist < 1.9);
+    if (this.think <= 0 && !answering) {
+      this.think = d.react * rand(0.9, 1.7) + 0.05;
+      const punish = this.punishT > 0 && dist < 1.5;
+      const spam = this.oppAttackCount > 4 && this.aggroT > 0;   // player mashing
+      if (punish && Math.random() < d.punishChance) this.plan = 'punish';
+      else if (f.stamina < 20) this.plan = dist > 1.1 ? 'spacing' : 'retreat';
+      else if (dist > d.spacing + 0.6) this.plan = (Math.random() < 0.32 && f.dashCd <= 0 && f.stamina > 34) ? 'dash' : 'approach';
+      else if (dist < 0.78) this.plan = Math.random() < 0.55 ? 'attack' : 'spacing';
+      else this.plan = Math.random() < (spam ? d.aggro * 0.5 : d.aggro) ? 'attack' : (Math.random() < 0.5 ? 'spacing' : 'approach');
+    }
+
+    /* ---- act ---- */
+    const canAttack = f.canAct() && f.attackCd <= 0 && !answering;
+    if (this.plan === 'punish') {
+      if (dist < 1.5 && canAttack && f.stamina > 16) {
+        const kind = (f.stamina > 26 && Math.random() < 0.6) ? 'heavy' : 'light';
+        if (f.startAttack(kind)) { this.stats.attacks++; this.stats.punishes++; this.plan = 'spacing'; }
+      } else if (dist >= 1.5) { f.vx = (opp.x > f.x ? 1 : -1) * 3.4; }
+    } else if (this.plan === 'attack') {
+      if (dist < 1.4 && canAttack) {
+        if (f.startAttack(this.chooseAttack(dist))) { this.stats.attacks++; this.plan = 'spacing'; }
+      } else if (dist < 2.0) f.vx = (opp.x > f.x ? 1 : -1) * 2.6;
+      else this.plan = 'approach';
+    } else if (this.plan === 'dash') {
+      if (dist > 1.3 && dist < 5.5 && f.dashCd <= 0) { f.startDash(); this.stats.attacks++; this.plan = 'spacing'; }
+      else this.plan = 'approach';
+    } else if (this.plan === 'approach') {
       const dir = opp.x > f.x ? 1 : -1;
-      f.vx = dir * (dist > 1.1 ? 3.0 : 1.4);
-      if (dist < 1.2 && Math.random() < this.d.aggro * 0.5) { f.vx = 0; f.startAttack(); }
+      f.vx = dir * (dist > d.spacing ? 3.2 : 1.5);
+      if (dist < d.spacing + 0.15) this.plan = 'spacing';
+    } else if (this.plan === 'retreat') {
+      f.vx = (f.x > opp.x ? 1 : -1) * 2.6;
+      if (dist > 2.6) this.plan = 'approach';
+    } else { /* spacing: hold the distance behind a guard, look for an opening */
+      const dir = opp.x > f.x ? 1 : -1;
+      const err = dist - d.spacing;
+      if (dist < 1.75 && this.punishT <= 0 && f.state !== 'block' && f.stamina > 14) { f.setBlock(true, this.guardStance()); this.blockT = 0.2; }
+      else f.vx = Math.abs(err) > 0.25 ? dir * clamp(err * 3, -2.6, 2.6) : 0;
+      if (f.blocking) f.vx = 0;
     }
-    if (f.state === 'idle' && Math.abs(f.vx) > 0) f.state = 'walk';
-    else if (f.state === 'walk' && Math.abs(f.vx) === 0) f.state = 'idle';
+    if (f.state === 'idle' && Math.abs(f.vx) > 0.05) f.state = 'walk';
+    else if (f.state === 'walk' && Math.abs(f.vx) <= 0.05) f.state = 'idle';
   }
 }
 
@@ -1116,9 +1705,10 @@ const Game = {
   time: 0, mode: 'menu', fighting: false,
   player: null, enemy: null, ai: null, diff: 'normal',
   pWins: 0, eWins: 0, round: 1, timer: 60, timerAcc: 0,
-  shakeMag: 0, hitstopT: 0,
-  stats: { hits: 0, parries: 0 },
-  shake(m) { this.shakeMag = Math.max(this.shakeMag, m); },
+  shakeMag: 0, hitstopT: 0, timeScale: 1,
+  stats: { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0 },
+  shake(m) { if (!Settings.shake) return; this.shakeMag = Math.max(this.shakeMag, m); },
+  training: false,
   hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
 };
 if (webglOK) {
@@ -1134,16 +1724,23 @@ if (webglOK) {
 /* ================= Input ================= */
 const keys = {};
 const touch = { left: false, right: false, jump: false, attack: false, block: false, dash: false };
-let attackQueued = false, dashQueued = false, jumpQueued = false;
+let attackQueued = false, heavyQueued = false, dashQueued = false, dodgeQueued = false, jumpQueued = false;
+let pendingAttack = 'light';
+let jumpHold = 0;
 window.addEventListener('keydown', e => {
   if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
   const k = e.key.toLowerCase();
   if (e.repeat) return;
   keys[k] = true; Sound.ensure();
-  if (k === 'j' || k === 'f') attackQueued = true;
-  if (k === 'l' || k === 'h') dashQueued = true;
+  if (k === 'j' || k === 'f') {
+    attackQueued = true;
+    pendingAttack = keys['w'] ? 'overhead' : (keys['s'] || keys['arrowdown']) ? 'low' : 'light';
+  }
+  if (k === 'u' || k === 'i') heavyQueued = true;
+  if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) dodgeQueued = true; else dashQueued = true; }
   if (k === 'w' || k === 'arrowup') jumpQueued = true;
   if (k === 'escape') {
+    if (!$('settings').classList.contains('hidden')) { closeSettings(); return; }
     if (!$('exitConfirm').classList.contains('hidden')) {
       Sound.click(); $('exitConfirm').classList.add('hidden'); paused = false; $('btnPause').textContent = '⏸';
     } else togglePause();
@@ -1160,7 +1757,10 @@ window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 document.querySelectorAll('.tc-btn').forEach(btn => {
   const key = btn.dataset.key;
   const on = e => { e.preventDefault(); Sound.ensure(); touch[key] = true;
-    if (key === 'attack') attackQueued = true; if (key === 'dash') dashQueued = true; if (key === 'jump') jumpQueued = true; };
+    if (key === 'attack') { attackQueued = true; pendingAttack = 'light'; }
+    if (key === 'heavy') heavyQueued = true;
+    if (key === 'dash') dashQueued = true;
+    if (key === 'jump') jumpQueued = true; };
   const off = e => { e.preventDefault(); touch[key] = false; };
   btn.addEventListener('pointerdown', on); btn.addEventListener('pointerup', off);
   btn.addEventListener('pointerleave', off); btn.addEventListener('pointercancel', off);
@@ -1177,10 +1777,16 @@ function readPlayerInput() {
     else if (right && !left) { p.vx = speed; p.state = p.onGround ? 'walk' : p.state; }
     else { p.vx = 0; if (p.state === 'walk') p.state = 'idle'; }
   } else if (p.blocking) p.vx = 0;
-  p.setBlock(!!block);
-  if (jumpQueued) { p.jump(); jumpQueued = false; }
-  if (attackQueued) { p.startAttack(); attackQueued = false; }
-  if (dashQueued) { p.startDash(); dashQueued = false; }
+  const lowGuard = keys['s'] || keys['arrowdown'] || touch.low;
+  p.setBlock(!!block, lowGuard ? 'low' : 'high');
+  if (jumpQueued) {
+    if (p.jump()) { jumpQueued = false; jumpHold = 0; }
+    else { jumpHold += 1 / 60; if (jumpHold > 0.16) { jumpQueued = false; jumpHold = 0; } }  // stale presses expire
+  } else jumpHold = 0;
+  if (attackQueued) { p.queueAttack(pendingAttack); attackQueued = false; pendingAttack = 'light'; }
+  if (heavyQueued) { p.queueAttack('heavy'); heavyQueued = false; }
+  if (dodgeQueued) { if (p.startDodge()) dodgeQueued = false; }
+  if (dashQueued) { if (p.startDash()) dashQueued = false; }
 }
 
 /* ================= Flow ================= */
@@ -1209,6 +1815,8 @@ function startMatch() {
   clearSplat();
   menu.classList.add('hidden'); over.classList.add('hidden'); hud.classList.remove('hidden');
   $('btnExit').classList.remove('hidden');
+  Sound.ensure(); Sound.startAmbience(); Sound.startMusic();
+  Game.ai.dummy = !!Game.training;
   updateWins(); startRound();
 }
 function startRound() {
@@ -1230,6 +1838,7 @@ function endRound(winner) {
 }
 function endMatch() {
   Game.mode = 'over';
+  if (Game.training) { startRound(); return; }
   const won = Game.pWins >= 2;
   const rec = store.get('bladeDuel', { w: 0, l: 0 });
   if (won) rec.w++; else rec.l++; store.set('bladeDuel', rec);
@@ -1240,8 +1849,12 @@ function endMatch() {
   $('goStats').innerHTML =
     `<div><b>${Game.stats.hits}</b><span>HITS LANDED</span></div>` +
     `<div><b>${Game.stats.parries}</b><span>PARRIES</span></div>` +
+    `<div><b>${Game.stats.counters}</b><span>COUNTERS</span></div>` +
+    `<div><b>${Game.stats.guardBreaks}</b><span>GUARD BREAKS</span></div>` +
+    `<div><b>${Game.stats.maxCombo}</b><span>BEST COMBO</span></div>` +
     `<div><b>${rec.w}W / ${rec.l}L</b><span>CAREER</span></div>`;
   over.classList.remove('hidden');
+  if (won) Sound.victory(); else Sound.defeat();
   $('btnExit').classList.add('hidden');
   paused = false;
   $('paused').classList.add('hidden');
@@ -1272,6 +1885,7 @@ function exitToHome() {
   menu.classList.remove('hidden');
   $('btnExit').classList.add('hidden');
   $('btnPause').textContent = '⏸';
+  Sound.stopMusic(); Sound.stopAmbience();
   if (vignette) vignette.style.opacity = '0';
   $('roundLabel').textContent = 'ROUND 1';
 }
@@ -1296,6 +1910,50 @@ $('btnMenu').addEventListener('click', exitToHome);
 $('btnHelp').addEventListener('click', () => { Sound.ensure(); Sound.click(); help.classList.remove('hidden'); });
 $('btnCloseHelp').addEventListener('click', () => { Sound.click(); help.classList.add('hidden'); });
 $('btnPause').addEventListener('click', () => { Sound.ensure(); togglePause(); });
+
+/* ---- settings panel ---- */
+function openSettings() {
+  Sound.ensure(); Sound.click();
+  if (Game.mode === 'fight' && !paused) togglePause();
+  $('settings').classList.remove('hidden');
+}
+function closeSettings() { Sound.click(); $('settings').classList.add('hidden'); }
+$('btnSettings').addEventListener('click', openSettings);
+$('btnCloseSettings').addEventListener('click', closeSettings);
+document.querySelectorAll('#setQuality button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#setQuality button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); Settings.quality = b.dataset.q; applyQuality(Settings.quality); saveSettings(); Sound.click();
+}));
+function syncArenaButtons(key) {
+  document.querySelectorAll('[data-arena]').forEach(b => b.classList.toggle('active', b.dataset.arena === key));
+}
+document.querySelectorAll('#setArena button, #arenas button').forEach(b => b.addEventListener('click', () => {
+  Settings.arena = b.dataset.arena; setArena(Settings.arena); syncArenaButtons(Settings.arena); saveSettings(); Sound.click();
+}));
+$('volMaster').addEventListener('input', e => { Settings.volMaster = +e.target.value; applySettings(); saveSettings(); });
+$('volMusic').addEventListener('input', e => { Settings.volMusic = +e.target.value; applySettings(); saveSettings(); });
+$('volSfx').addEventListener('input', e => { Settings.volSfx = +e.target.value; applySettings(); saveSettings(); Sound.click(); });
+document.querySelectorAll('#setShake button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#setShake button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); Settings.shake = b.dataset.shake === 'on'; saveSettings(); Sound.click();
+}));
+function syncSettingsUI() {
+  document.querySelectorAll('#setQuality button').forEach(b => b.classList.toggle('active', b.dataset.q === Settings.quality));
+  document.querySelectorAll('#setShake button').forEach(b => b.classList.toggle('active', (b.dataset.shake === 'on') === Settings.shake));
+  $('volMaster').value = Settings.volMaster; $('volMusic').value = Settings.volMusic; $('volSfx').value = Settings.volSfx;
+  syncArenaButtons(Settings.arena);
+}
+
+/* ---- modes: duel vs training ---- */
+function setMode(training) {
+  Game.training = !!training;
+  $('btnModeDuel').classList.toggle('active', !training);
+  $('btnModeTraining').classList.toggle('active', !!training);
+  if (Game.ai) Game.ai.dummy = !!training;
+  Sound.click();
+}
+$('btnModeDuel').addEventListener('click', () => setMode(false));
+$('btnModeTraining').addEventListener('click', () => setMode(true));
 $('btnExit').addEventListener('click', askExit);
 $('btnPauseExit').addEventListener('click', askExit);
 $('btnExitYes').addEventListener('click', exitToHome);
@@ -1319,12 +1977,116 @@ function showStats() {
   if (rec && (rec.w + rec.l) > 0) $('statsLine').textContent = `Career record: ${rec.w} wins / ${rec.l} losses`;
 }
 try { showStats(); } catch (e) { console.warn('stats unavailable', e); }
+try { syncSettingsUI(); } catch (e) { console.warn('settings ui', e); }
 
 /* ================= Pose / animation =================
    full-body animation
    Rotations: z swings a limb in the cut plane (+ = forward), x swings it
    sideways, y twists. Values are eased between key poses each frame so the
    motion carries weight instead of snapping. */
+/* swing pose tables: every move is neutral -> wind-up -> cut -> neutral.
+   Only the channels that differ from the neutral guard are listed. */
+const SWING_NEUTRAL = {
+  hipY: 0.95, hipTwist: 0, torX: 0.03, torY: 0, torZ: 0, headX: 0, headY: 0,
+  shRx: 0.06, shRz: 1.02, elRz: 0.55, shLx: 0.02, shLz: 0.66, elLz: 0.95,
+  legRz: 0.1, legLz: -0.08, kneeRz: -0.16, kneeLz: -0.12, legRx: 0.05, legLx: -0.05,
+  swordSpin: 0, wrist: 0, skirtX: 0
+};
+const SWING_POSES = {
+  light: {
+    wind: { shRz: -2.2, shRx: -0.42, elRz: 1.05, shLz: 0.42, elLz: 1.3, hipTwist: -0.38, wrist: -0.15,
+            torY: -0.85, torZ: -0.1, torX: -0.08, hipY: 0.9, legRz: 0.34, legLz: -0.3,
+            kneeRz: -0.36, kneeLz: -0.3, headY: 0.14, headX: 0.02 },
+    cut:  { shRz: 1.34, shRx: 0.16, elRz: 0.02, wrist: -0.55, shLz: 0.95, elLz: 0.45, hipTwist: 0.5,
+            torY: 0.95, torZ: 0.2, torX: 0.16, hipY: 0.87, legRz: 0.5, legLz: -0.44,
+            kneeRz: -0.2, kneeLz: -0.14, headY: 0.02, headX: 0.08, swordSpin: -0.35 },
+    arcFrom: 1.45, arcTo: -1.25
+  },
+  light2: {
+    wind: { shRz: -1.62, shRx: 0.6, elRz: 1.2, shLz: 0.5, elLz: 1.2, hipTwist: 0.34, wrist: -0.2,
+            torY: 0.7, torZ: 0.12, torX: -0.06, hipY: 0.91, legRz: -0.05, legLz: 0.25,
+            kneeRz: -0.3, kneeLz: -0.3, headY: -0.12 },
+    cut:  { shRz: 1.3, shRx: -0.1, elRz: 0.08, wrist: -0.55, shLz: 0.8, elLz: 0.5, hipTwist: -0.45,
+            torY: -0.9, torZ: -0.16, torX: 0.14, hipY: 0.88, legRz: 0.3, legLz: -0.35,
+            kneeRz: -0.2, kneeLz: -0.2, headY: 0.1, swordSpin: 0.3 },
+    arcFrom: -1.4, arcTo: 1.3
+  },
+  light3: {
+    wind: { shRz: -2.45, shRx: -0.2, elRz: 0.85, shLz: 0.4, elLz: 1.25, hipTwist: -0.28, wrist: -0.1,
+            torY: -0.55, torX: -0.14, hipY: 0.93, legRz: 0.2, legLz: -0.24, kneeRz: -0.3,
+            kneeLz: -0.26, headX: -0.06 },
+    cut:  { shRz: 1.12, shRx: 0.3, elRz: 0.0, wrist: -0.5, shLz: 0.9, elLz: 0.4, hipTwist: 0.55,
+            torY: 0.75, torX: 0.3, hipY: 0.82, legRz: 0.62, legLz: -0.5, kneeRz: -0.45,
+            kneeLz: -0.3, headX: 0.16, swordSpin: -0.5, skirtX: 0.1 },
+    arcFrom: 1.2, arcTo: -1.5
+  },
+  heavy: {
+    wind: { shRz: -2.6, shRx: -0.6, elRz: 1.35, shLz: 0.3, elLz: 1.45, hipTwist: -0.55, wrist: -0.25,
+            torY: -1.05, torZ: -0.18, torX: -0.16, hipY: 0.87, legRz: 0.3, legLz: -0.36,
+            kneeRz: -0.45, kneeLz: -0.4, headY: 0.2, headX: -0.05 },
+    cut:  { shRz: 1.42, shRx: 0.2, elRz: -0.02, wrist: -0.6, shLz: 1.0, elLz: 0.4, hipTwist: 0.72,
+            torY: 1.15, torZ: 0.28, torX: 0.28, hipY: 0.8, legRz: 0.66, legLz: -0.6,
+            kneeRz: -0.55, kneeLz: -0.35, headY: 0.0, headX: 0.2, swordSpin: -0.6, skirtX: 0.16 },
+    arcFrom: 1.5, arcTo: -1.45
+  },
+  overhead: {
+    wind: { shRz: -2.9, shRx: 0.0, elRz: 0.5, shLz: -2.6, elLz: 0.5, hipTwist: -0.2, wrist: -0.05,
+            torY: -0.3, torX: -0.2, hipY: 0.96, headX: -0.12, legRz: 0.16, legLz: -0.14 },
+    cut:  { shRz: 1.55, shRx: 0.55, elRz: 0.0, wrist: -0.45, shLz: -0.4, elLz: 0.8, hipTwist: 0.35,
+            torY: 0.5, torX: 0.34, hipY: 0.84, legRz: 0.5, legLz: -0.45, kneeRz: -0.5,
+            kneeLz: -0.3, headX: 0.22, swordSpin: -0.2 },
+    arcFrom: 0.2, arcTo: -1.7
+  },
+  low: {
+    wind: { shRz: -1.2, shRx: 0.3, elRz: 1.0, shLz: 0.4, elLz: 1.2, hipTwist: -0.3, wrist: -0.15,
+            torY: -0.5, torX: -0.12, hipY: 0.72, legRz: 0.75, legLz: -0.55,
+            kneeRz: -1.0, kneeLz: -0.85, headX: 0.1 },
+    cut:  { shRz: 1.72, shRx: 0.12, elRz: 0.05, wrist: -0.5, shLz: 0.9, elLz: 0.7, hipTwist: 0.5,
+            torY: 0.9, torX: 0.3, hipY: 0.66, legRz: 0.85, legLz: -0.6, kneeRz: -1.15,
+            kneeLz: -0.9, headX: 0.2, swordSpin: 0.2 },
+    arcFrom: 1.9, arcTo: 1.1
+  },
+  dash: {
+    wind: { shRz: 0.3, shRx: 0.15, elRz: 0.9, shLz: 0.5, elLz: 1.1, hipTwist: 0.05,
+            torY: 0.1, torX: 0.12, hipY: 0.9, legRz: 0.4, legLz: -0.3, kneeRz: -0.25, kneeLz: -0.3 },
+    cut:  { shRz: 0.62, shRx: 0.22, elRz: -0.08, wrist: -0.45, shLx: 0.1, hipTwist: 0.22, torY: 0.4,
+            torX: 0.22, torZ: -0.12, hipY: 0.87, legRz: 0.72, legLz: -0.55, kneeRz: -0.4,
+            kneeLz: -0.62, legRx: 0.1, legLx: -0.06, headX: 0.08, headY: 0.04, skirtX: 0.16 },
+    arcFrom: 0.9, arcTo: 0.1
+  }
+};
+function mixPose(a, b, q) {
+  const out = {};
+  for (const k in SWING_NEUTRAL) {
+    const av = a[k] === undefined ? SWING_NEUTRAL[k] : a[k];
+    const bv = b[k] === undefined ? SWING_NEUTRAL[k] : b[k];
+    out[k] = av + (bv - av) * q;
+  }
+  return out;
+}
+/* ribbon trail that follows the blade through the cut */
+function updateTrail(f, dt) {
+  const tr = f.rig && f.rig.trail; if (!tr) return;
+  for (let i = 0; i < f.trailPts.length; i++) f.trailPts[i].life -= dt;
+  while (f.trailPts.length && f.trailPts[0].life <= 0) f.trailPts.shift();
+  const n = f.trailPts.length;
+  if (n < 2) { tr.mesh.visible = false; return; }
+  const pos = tr.geo.attributes.position;
+  for (let i = 0; i < n; i++) {
+    const p = f.trailPts[i];
+    const k = i / (n - 1);                 // 0 = oldest, 1 = newest
+    const taper = 0.2 + 0.8 * k;           // narrow tail, full width at the blade
+    pos.setXYZ(i * 2, p.h.x, p.h.y, p.h.z);
+    pos.setXYZ(i * 2 + 1, p.h.x + (p.t.x - p.h.x) * taper,
+                        p.h.y + (p.t.y - p.h.y) * taper,
+                        p.h.z + (p.t.z - p.h.z) * taper);
+  }
+  pos.needsUpdate = true;
+  tr.geo.setDrawRange(0, (n - 1) * 6);
+  tr.mesh.visible = true;
+  tr.mat.opacity = 0.1 + 0.3 * Math.min(1, n / 10);
+}
+
 function poseFighter(f, t, dt) {
   if (!f.rig) return;
   const r = f.rig;
@@ -1340,7 +2102,7 @@ function poseFighter(f, t, dt) {
       shLx = 0.02, shLz = 0.66, elLz = 0.95,
       legRz = 0.1, legLz = -0.08, kneeRz = -0.16, kneeLz = -0.12,
       legRx = 0.05, legLx = -0.05,
-      fallZ = 0, arc = 0, arcRot = 1.1, swordSpin = 0, skirtX = 0;
+      fallZ = 0, arc = 0, arcRot = 1.1, swordSpin = 0, skirtX = 0, wristZ = SWING_NEUTRAL.wrist;
 
   const easeOut = q => 1 - Math.pow(1 - q, 3);
   const easeIn = q => q * q * q;
@@ -1375,45 +2137,25 @@ function poseFighter(f, t, dt) {
     legRx = 0.09; legLx = -0.09;
     torY = 0.16; torX = -0.02; torZ = -0.05; headX = 0.06;
   } else if (f.state === 'attack') {
+    const a = f.atk || ATTACKS.light1;
     const at = f.stateT;
-    if (at < 0.10) {
-      /* --- wind-up: coil hips, raise the blade over the shoulder --- */
-      const q = easeOut(seg(at, 0, 0.10));
-      shRz = lerp(1.02, -2.2, q); shRx = lerp(0.06, -0.42, q); elRz = lerp(0.55, 1.05, q);
-      shLz = lerp(0.66, 0.42, q); elLz = lerp(0.95, 1.3, q);
-      hipTwist = lerp(0, -0.38, q);
-      torY = lerp(0, -0.85, q); torZ = lerp(0, -0.1, q); torX = lerp(0.03, -0.08, q);
-      hipY = lerp(0.95, 0.9, q);
-      legRz = lerp(0.1, 0.34, q); legLz = lerp(-0.08, -0.3, q);
-      kneeRz = lerp(-0.16, -0.36, q); kneeLz = lerp(-0.12, -0.3, q);
-      headY = 0.14; headX = 0.02;
-      arc = 0; arcRot = 1.35;
-    } else if (at < 0.21) {
-      /* --- the cut: hips fire first, then the blade whips through --- */
-      const q = easeIn(seg(at, 0.10, 0.21));
-      shRz = lerp(-2.2, 1.28, q); shRx = lerp(-0.42, 0.5, q); elRz = lerp(1.05, 0.05, q);
-      shLz = lerp(0.42, 0.95, q); elLz = lerp(1.3, 0.45, q);
-      hipTwist = lerp(-0.38, 0.5, q);
-      torY = lerp(-0.85, 0.95, q); torZ = lerp(-0.1, 0.2, q); torX = lerp(-0.08, 0.16, q);
-      hipY = lerp(0.9, 0.87, q);
-      legRz = lerp(0.34, 0.5, q); legLz = lerp(-0.3, -0.44, q);
-      kneeRz = lerp(-0.36, -0.2, q); kneeLz = lerp(-0.3, -0.14, q);
-      headY = lerp(0.14, 0.02, q); headX = lerp(0.02, 0.08, q);
-      swordSpin = -0.35 * q;
-      arc = Math.sin(Math.PI * q) * 0.95;      // whoosh fades in then out
-      arcRot = lerp(1.45, -1.25, q);
-    } else {
-      /* --- follow-through and recovery back to guard --- */
-      const q = easeOut(seg(at, 0.21, 0.4));
-      shRz = lerp(1.28, 1.02, q); shRx = lerp(0.5, 0.06, q); elRz = lerp(0.05, 0.55, q);
-      shLz = lerp(0.95, 0.66, q); elLz = lerp(0.45, 0.95, q);
-      hipTwist = lerp(0.5, 0, q);
-      torY = lerp(0.95, 0, q); torZ = lerp(0.2, 0, q); torX = lerp(0.16, 0.03, q);
-      hipY = lerp(0.87, 0.95, q);
-      legRz = lerp(0.5, 0.1, q); legLz = lerp(-0.44, -0.08, q);
-      kneeRz = lerp(-0.2, -0.16, q); kneeLz = lerp(-0.14, -0.12, q);
-      arc = 0; arcRot = -1.25;
-    }
+    const P = SWING_POSES[a.pose] || SWING_POSES.light;
+    const wEnd = Math.max(0.01, a.wind), cEnd = a.wind + a.cut;
+    let ch;
+    if (at < wEnd) ch = mixPose({}, P.wind, easeOut(seg(at, 0, wEnd)));
+    else if (at < cEnd) ch = mixPose(P.wind, P.cut, easeIn(seg(at, wEnd, cEnd)));
+    else ch = mixPose(P.cut, {}, easeOut(seg(at, cEnd, a.end)));
+    hipY = ch.hipY; hipTwist = ch.hipTwist; torX = ch.torX; torY = ch.torY; torZ = ch.torZ;
+    headX = ch.headX; headY = ch.headY;
+    shRx = ch.shRx; shRz = ch.shRz; elRz = ch.elRz;
+    shLx = ch.shLx; shLz = ch.shLz; elLz = ch.elLz;
+    legRz = ch.legRz; legLz = ch.legLz; kneeRz = ch.kneeRz; kneeLz = ch.kneeLz;
+    legRx = ch.legRx; legLx = ch.legLx;
+    swordSpin = ch.swordSpin; skirtX = ch.skirtX; wristZ = ch.wrist;
+    const cq = seg(at, wEnd, cEnd);
+    arc = (at > wEnd && at < cEnd) ? Math.sin(Math.PI * cq) * 0.95 : 0;
+    arcRot = lerp(P.arcFrom === undefined ? 1.45 : P.arcFrom,
+                  P.arcTo === undefined ? -1.25 : P.arcTo, cq);
   } else if (f.state === 'dash') {
     // lunging thrust: low stance, blade driven forward
     shRz = 0.62; shRx = 0.22; elRz = -0.08;
@@ -1433,6 +2175,24 @@ function poseFighter(f, t, dt) {
     legRz = lerp(0.1, -0.22, q); legLz = lerp(-0.08, 0.18, q);
     kneeRz = lerp(-0.16, -0.3, q);
     hipY = lerp(0.95, 0.91, q);
+  } else if (f.state === 'stagger') {
+    // guard broken / parried: arms fly open, heels catch the weight
+    const q = easeOut(seg(f.stateT, 0, 0.1));
+    torX = lerp(0, -0.3, q); torZ = lerp(0, 0.34, q); torY = lerp(0, -0.3, q);
+    headX = lerp(0, -0.34, q); headY = lerp(0, -0.26, q);
+    shRz = lerp(1.02, 0.35, q); shRx = lerp(0.06, 0.5, q); elRz = lerp(0.55, 0.9, q);
+    shLz = lerp(0.66, 0.2, q); elLz = lerp(0.95, 1.3, q);
+    legRz = lerp(0.1, -0.3, q); legLz = lerp(-0.08, 0.24, q);
+    kneeRz = lerp(-0.16, -0.35, q); kneeLz = lerp(-0.12, -0.2, q);
+    hipY = lerp(0.95, 0.9, q);
+  } else if (f.state === 'dodge') {
+    // backstep: weight thrown backwards, blade kept high
+    const q = easeOut(seg(f.stateT, 0, 0.08));
+    torX = lerp(0.03, -0.18, q); torZ = lerp(0, 0.1, q);
+    hipY = lerp(0.95, 0.92, q);
+    legRz = lerp(0.1, -0.35, q); legLz = lerp(-0.08, 0.3, q);
+    kneeRz = lerp(-0.16, -0.5, q); kneeLz = lerp(-0.12, -0.2, q);
+    shRz = lerp(1.02, 1.3, q); shLz = lerp(0.66, 1.1, q); elLz = lerp(0.95, 1.2, q);
   } else if (f.state === 'ko') {
     fallZ = f.koRot;
     shRz = 0.55; shRx = 0.3; elRz = 0.25;
@@ -1478,9 +2238,10 @@ function poseFighter(f, t, dt) {
   r.head.rotation.x = lerp(r.head.rotation.x, headX, k);
   r.head.rotation.y = lerp(r.head.rotation.y, headY, k);
 
-  r.shR.rotation.z = lerp(r.shR.rotation.z, shRz, k);
-  r.shR.rotation.x = lerp(r.shR.rotation.x, shRx, k);
-  r.elR.rotation.z = lerp(r.elR.rotation.z, elRz, k);
+  const kAtk = f.state === 'attack' ? Math.min(1, dt * 62) : k;   // a cut is fast: the arm must arrive inside the cut
+  r.shR.rotation.z = lerp(r.shR.rotation.z, shRz, kAtk);
+  r.shR.rotation.x = lerp(r.shR.rotation.x, shRx, kAtk);
+  r.elR.rotation.z = lerp(r.elR.rotation.z, elRz, kAtk);
   /* the free hand holds the hilt: solve the arm for real instead of guessing.
      Torso space, 2-bone IK aimed at a grip point on the tsuka. */
   const twoHanded = f.state === 'idle' || f.state === 'walk' || f.state === 'attack' ||
@@ -1521,6 +2282,7 @@ function poseFighter(f, t, dt) {
 
   r.skirt.rotation.x = lerp(r.skirt.rotation.x, skirtX, Math.min(1, dt * 9));
   r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
+  r.sword.rotation.z = lerp(r.sword.rotation.z, wristZ, f.state === 'attack' ? kAtk : Math.min(1, dt * 20));
 
   r.fall.rotation.z = f.state === 'ko' ? fallZ : lerp(r.fall.rotation.z, fallZ, k);
 
@@ -1529,6 +2291,20 @@ function poseFighter(f, t, dt) {
     r.arc.material.opacity = lerp(r.arc.material.opacity, arc, Math.min(1, dt * 55));
     r.arc.rotation.z = arcRot;
     r.arc.visible = r.arc.material.opacity > 0.01;
+  }
+
+  // blade trail ribbon: feed it while the blade is inside the cut
+  if (f.trailPts && r.swordTip) {
+    const a = f.atk;
+    const cutting = f.state === 'attack' && a && f.stateT > a.wind * 0.8 && f.stateT < a.wind + a.cut + 0.03;
+    if (cutting) {
+      r.group.updateMatrixWorld(true);
+      const tp = new THREE.Vector3(), hp = new THREE.Vector3();
+      r.swordTip.getWorldPosition(tp); r.sword.getWorldPosition(hp);
+      f.trailPts.push({ t: tp, h: hp, life: 0.18 });
+      if (f.trailPts.length > 16) f.trailPts.shift();
+    }
+    updateTrail(f, dt);
   }
 
   r.wound.visible = bloodOn && f.hp < 100;
@@ -1555,18 +2331,33 @@ function updateHUD() {
   $('pSt').style.width = p.stamina + '%';
   $('eSt').style.width = e.stamina + '%';
   const timerEl = $('timer');
-  timerEl.textContent = Math.ceil(Game.timer);
-  timerEl.classList.toggle('low', Game.timer <= 10 && Game.mode === 'fight');
+  timerEl.textContent = Game.training ? '∞' : Math.ceil(Game.timer);
+  timerEl.classList.toggle('low', !Game.training && Game.timer <= 10 && Game.mode === 'fight');
   if (bloodOn) vignette.style.opacity = String(clamp((1 - p.hp / p.maxHp) * 0.85, 0, 0.85));
 }
 
 /* ================= Main loop ================= */
 let last = performance.now();
 let camDist = 7; // smoothed camera distance (auto-fit)
+/* damped camera state so nothing snaps: position + look target */
+const camState = { x: 0, y: 1.62, z: 9, lx: 0, ly: 1.02, init: false };
+let cinematic = null;          // { t, dur, focus, kind }
+function startCinematic(kind, focusX) {
+  cinematic = { t: 0, dur: kind === 'ko' ? 1.35 : 1.0, focus: focusX, kind };
+  Game.timeScale = 0.45;       // slow motion on the finishing blow
+}
+function updateCinematic(dt) {
+  if (!cinematic) return;
+  cinematic.t += dt / Math.max(0.05, Game.timeScale || 1);   // cinematic runs on real time
+  if (cinematic.t >= cinematic.dur) { cinematic = null; Game.timeScale = 1; }
+}
 function loop(now) {
   requestAnimationFrame(loop);
   if (!webglOK) return;
   let dt = Math.min(0.033, Math.max(0, (now - last) / 1000)); last = now; // never negative/huge
+  const realDt = dt;
+  if (Game.timeScale && Game.timeScale !== 1) dt *= Game.timeScale;
+  updateCinematic(realDt);
   if (paused) { renderer.render(scene, camera); return; }
   Game.time += dt;
   if (Game.hitstopT > 0) { Game.hitstopT -= dt; renderer.render(scene, camera); return; }
@@ -1613,6 +2404,7 @@ function loop(now) {
     const sway = Math.sin(now * 0.00016) * (wide ? 2.1 : 1.2);
     camera.position.set(lookX + sway, 1.72 + Math.sin(now * 0.00021) * 0.09, homeDist);
     camera.lookAt(lookX, 1.12, -1.2);
+    camState.init = false; cinematic = null; Game.timeScale = 1;
     renderer.render(scene, camera);
     framesRendered++;
     updateHUD();
@@ -1627,14 +2419,43 @@ function loop(now) {
   const needed = clamp(spread / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect || 16 / 9)), 5.9, 21);
   camDist += (needed - camDist) * Math.min(1, dt * 4); // smooth dolly, no snapping
   let cx = midX * 0.9, cy = 1.62, cz = camDist;   // eye level
+  let lookX = midX * 0.9, lookY = 1.02;
   cx += Math.sin(now * 0.00071) * 0.022;            // slight handheld drift
   cy += Math.sin(now * 0.00113 + 1.3) * 0.016;
+
+  // push in while a blade is moving, pull back the rest of the time
+  const anyAttacking = Game.player.state === 'attack' || Game.enemy.state === 'attack';
+  const dist2 = Math.abs(Game.player.x - Game.enemy.x);
+  const push = anyAttacking ? 0.85 : 0;
+  const spreadBoost = clamp((dist2 - 1.6) * 0.6, 0, 2.4);
+  cz = clamp(cz - push + spreadBoost, 5.4, 21);
+
+  // finisher: slow orbit around the fallen fighter
+  if (cinematic) {
+    const k = clamp(cinematic.t / cinematic.dur, 0, 1);
+    const ang = -0.5 + k * 0.9;
+    const rad = 4.4 + k * 1.2;
+    cx = cinematic.focus + Math.sin(ang) * rad;
+    cz = Math.cos(ang) * rad;
+    cy = 1.35 + Math.sin(k * Math.PI) * 0.5;
+    lookX = cinematic.focus; lookY = 0.85;
+  }
+
   if (Game.shakeMag > 0.002) {
     cx += rand(-Game.shakeMag, Game.shakeMag); cy += rand(-Game.shakeMag, Game.shakeMag) * 0.6;
     Game.shakeMag *= Math.pow(0.001, dt);
   }
-  camera.position.set(cx, cy, cz);
-  camera.lookAt(midX * 0.9, 1.02, 0);
+
+  // damped follow (critically damped, frame-rate independent)
+  const follow = cinematic ? 1 : 1 - Math.exp(-8 * dt);
+  if (!camState.init) { camState.x = cx; camState.y = cy; camState.z = cz; camState.lx = lookX; camState.ly = lookY; camState.init = true; }
+  camState.x += (cx - camState.x) * follow;
+  camState.y += (cy - camState.y) * follow;
+  camState.z += (cz - camState.z) * follow;
+  camState.lx += (lookX - camState.lx) * (cinematic ? 1 : 1 - Math.exp(-10 * dt));
+  camState.ly += (lookY - camState.ly) * (cinematic ? 1 : 1 - Math.exp(-10 * dt));
+  camera.position.set(camState.x, camState.y, camState.z);
+  camera.lookAt(camState.lx, camState.ly, 0);
 
   renderer.render(scene, camera);
   framesRendered++;

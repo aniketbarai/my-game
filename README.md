@@ -25,40 +25,98 @@ Or just open `index.html` in a browser (WebGL required — Chrome/Edge/Firefox/S
 |---|---|
 | Move | `A` / `D` or `←` / `→` |
 | Jump | `W` / `↑` |
-| Attack | `J` |
-| Block | hold `K` (tap just before impact to **parry**) |
-| Dash Strike | `L` |
-| Pause | `P`, `Esc` or the ⏸ button (top right) |
-| Exit to home | the ✕ button (top right) or Pause → Exit — asks for confirmation first |
+| Light chain | `J` — three different cuts, press again during a swing to chain |
+| Heavy slash | `U` — slow, breaks guards |
+| Overhead cut | `W` + `J` — beats a low guard |
+| Low sweep | `S` + `J` — beats a high guard |
+| Block | hold `K` — tap it just before impact for a **perfect parry** → free counter |
+| Low guard | `S` + `K` — stops sweeps, loses to overheads |
+| Dash strike | `L` |
+| Dodge | `S` + `L` — backstep with brief invulnerability |
+| Pause / settings | `P`, `Esc`, ⏸ or ⚙ (top right) |
+| Exit to home | ✕ (top right) or Pause → Exit — asks first |
 
-Mobile: on-screen buttons appear automatically.
+Mobile: on-screen buttons appear automatically (attack / heavy / block / dash plus movement).
+
+## Combat system
+
+Every move is wind-up → cut → recovery, and **the katana is the hitbox**: each frame the
+blade's own segment (hilt → tip) and the arc it swept since the last frame are tested
+against the opponent's body capsule, so reach comes from the animation, not a constant.
+Measured in the harness (`node tools/probe.js`):
+
+| Move | Connects | Whiffs |
+|---|---|---|
+| Light cut | 0.9 – 1.3 m | beyond 1.5 m |
+| Heavy slash | 0.9 – 1.5 m | beyond 1.8 m |
+| Overhead / sweep | 0.9 – 1.1 m | beyond 1.3 m |
+| Dash thrust | 0.9 – 1.3 m | beyond 1.5 m |
+
+- **High / low guards** — an overhead beats a low guard, a sweep beats a high guard, mid cuts
+  are stopped by both. Choosing the wrong guard means eating the hit.
+- **Perfect parry** — block within 180 ms of impact: the attacker staggers and you get a
+  1.1 s counter window at 1.6× damage.
+- **Guard break** — a heavy on a drained guard knocks the arms open for a free hit.
+- **Stamina** — every attack, dash and dodge costs; run dry and you are exhausted and open.
+- **Hit reactions** — flinch, stagger, knockback, blood, weapon trail, impact flash, hitstop.
+- **Input buffering** — a press during recovery fires the moment you can act (0.26 s window).
+
+## Combat AI
+
+The ronin is not a random-number generator. It runs a reaction-delayed policy:
+
+- reads the **height** of your last cut and adapts the stance it holds to your habits,
+- blocks, parries or dodges each swing — with a difficulty-dependent chance of misreading it,
+- **punishes** whiffs, recovery frames and drained stamina (hard lands counters on 28 of 34
+  attacks, easy on 3 of 15 in the balance harness),
+- holds spacing instead of charging, and stops attacking while a threat is unanswered,
+- Easy / Normal / Hard scale reaction time, defence mix, punish rate and mistake rate.
+
+Verified with `node tools/sim.js` (5 simulated duels per difficulty, scripted opponent).
+
+## Graphics
+
+- Filmic **ACES tone mapping**, sRGB output, PCF soft shadows, exponential-fog haze.
+- Physically-based materials: lacquered torii, weathered stone, steel with metalness + a
+  bright cutting edge, cloth weave, wood grain — all procedural, generated at load.
+- Sun + hemisphere + rim + bounce + lantern point light, sakura petals, floating embers,
+  drifting dust, contact shadows under the fighters.
+- Film grade overlay and animated grain on top of the 3D layer.
+- **Three arenas** — Sunset Dojo, Bamboo Grove (daylight), Moonlit Castle (night).
+- **Quality presets** (Low / Medium / High) change pixel ratio, shadow-map resolution,
+  particle density and ember count; effects are also thinned automatically on low.
+- Camera: damped follow, push-in while blades are moving, KO slow-motion orbit finisher,
+  shake on heavy impacts (switchable off).
+
+## Sound
+
+All synthesised at runtime with WebAudio — no audio files, nothing to license: per-move
+sword swings, steel clashes, parry ring, guard break, blood hits, footsteps, armour rustle,
+landings, wind ambience with a slow LFO, a sparse taiko + koto bed, and victory/defeat
+stingers. Master / music / effects volumes are adjustable and persisted.
 
 ## Features
 
 - **Realistic human fighters** — 1.87 m tall, real human proportions with smooth lathed anatomy,
   a modelled face (eyes, brow, nose, mouth, ears), topknot, hands with fingers and a full kimono,
-  sash and wide trousers. Cloth, skin and steel use physically-based materials with soft shadows
-- **Full-body sword animation** — a coil-and-cut motion driven from the hips and spine: the blade
-  is raised over the shoulder, the hips fire first, then the torso twists and the arms whip through
-  with a visible cutting arc. The other hand grips the hilt through real two-bone IK, so both hands
-  stay on the sword
-- **Physical feel** — acceleration lean, landing crouch with dust, knockback with friction, hakama
-  that swings with movement, head tracking the opponent, KO falls with rotation
-- **Blood system** — spray bursts on every clean hit, blood trail on the blade during swings,
-  persistent ground splatter that stains the arena, growing wound decals, drips when wounded,
-  KO blood bursts, and a red screen vignette as your HP drops
-- **Blood toggle** — 🩸 button (top right) turns gore on/off
-- **Cinematic camera** — eye-level 44° lens, auto-fits both fighters at any aspect ratio
-- **Japanese-style environment** — Mt. Fuji with a snow cap, five-storey pagoda, castle keep,
-  torii gate, cherry trees dropping petals, bamboo grove, stone lanterns with warm light,
-  cloth banners with a family crest, stone path, raked-gravel ground, hazy hills, sunset sky
-- Player vs AI with 3 difficulties (Easy / Normal / Hard)
-- Block, parry (staggers attacker), dash thrust, stamina system, combos
-- Best-of-3 rounds, 60 s timer, KO slow-mo, screen shake, hit-stop
-- Synthesized sound effects (WebAudio, no audio files)
-- Career wins/losses saved locally
-- Responsive layout + touch controls; camera auto-fits on any screen shape
-- Home screen with a cinematic camera; press Enter to start
+  sash and wide trousers. Cloth, skin and steel use physically-based materials with soft shadows.
+- **Real sword motion** — two-hand grip solved with 2-bone IK, per-move swing poses with a
+  wrist channel so the blade points through the target, blood trail on the blade, ribbon trail.
+- **Best-of-3 duel** with round score, 60 s rounds, KO finishes and a slow-motion finisher camera.
+- **Training mode** — infinite timer, respawning dummy, perfect for learning the chains.
+- **Settings** — graphics quality, arena, camera shake, three volume mixers (saved locally).
+- **Career stats** — wins/losses plus per-match hits, parries, counters, guard breaks, best combo.
+- **Mobile support** — touch buttons, responsive HUD, portrait and landscape framing.
+- **No console errors, no external assets, no build step.** `node tools/smoke.js` runs 70
+  checks against the real game code in a stubbed WebGL environment.
+
+## Development tools
+
+```bash
+node tools/smoke.js   # 70 automated checks: combat, AI, camera, UI, arenas, quality
+node tools/sim.js     # AI balance: 5 scripted duels per difficulty
+node tools/probe.js   # blade reach per move vs distance (the table above)
+```
 
 ## Deploy to Vercel (free)
 

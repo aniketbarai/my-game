@@ -71,7 +71,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -159,6 +159,12 @@ check('Enter starts the duel from the home page', document.getElementById('menu'
 document.getElementById('btnFight').click();
 check('START hides home screen', document.getElementById('menu').classList.contains('hidden'));
 check('START shows HUD', !document.getElementById('hud').classList.contains('hidden'));
+(function makePassive() {
+  const a = T.Game.ai;
+  a.dummy = true;                       // the same switch training mode uses
+  a.plan = 'approach'; a.think = 99; a.defendPlan = null; a.seenAtk = null;
+})();
+T.Game.enemy.attackCd = 999; T.Game.enemy.dashCd = 999;
 frame(120);
 check('intro hands over to the fight', T.Game.mode === 'fight', T.Game.mode);
 frame(20);
@@ -167,7 +173,6 @@ check('fighters stay framed during the fight',
   'height=' + (screenFraction(T.Game.player.rig.group) * 100).toFixed(0) + '% of screen');
 
 /* combat */
-T.Game.ai.d.aggro = 0; T.Game.ai.d.react = 99; T.Game.ai.d.blockChance = 0;
 T.Game.player.state = 'idle'; T.Game.player.stateT = 0;
 T.Game.enemy.state = 'idle'; T.Game.enemy.stateT = 0; T.Game.enemy.attackCd = 9; T.Game.enemy.dashCd = 9;
 T.Game.player.x = T.Game.enemy.x - 0.9;
@@ -181,7 +186,11 @@ for (let i = 0; i < 34; i++) {
   const sz = T.Game.player.rig.shR.rotation.z;
   minShoulder = Math.min(minShoulder, sz); maxShoulder = Math.max(maxShoulder, sz);
 }
-check('attack damages the enemy', T.Game.enemy.hp < eHp0, eHp0.toFixed(0) + ' -> ' + T.Game.enemy.hp.toFixed(0));
+check('attack damages the enemy', T.Game.enemy.hp < eHp0, eHp0.toFixed(0) + ' -> ' + T.Game.enemy.hp.toFixed(0)
+  + ' | p=' + T.Game.player.state + ' atk=' + (T.Game.player.atk && T.Game.player.atk.key)
+  + ' e=' + T.Game.enemy.state + ' blk=' + T.Game.enemy.blocking
+  + ' sep=' + Math.abs(T.Game.enemy.x - T.Game.player.x).toFixed(2)
+  + ' pstagger=' + T.Game.player.staggerT.toFixed(2) + ' ts=' + T.Game.timeScale);
 check('swing plays the blade arc + hip/torso drive',
   maxArc > 0.05 && maxTwist > 0.3 && minShoulder < -1.2 && maxShoulder > 0.8,
   'arc=' + maxArc.toFixed(2) + ' torsoY=' + maxTwist.toFixed(2) +
@@ -194,6 +203,16 @@ let landedAt = -1, landCrouch = 0;
 for (let i = 0; i < 90; i++) {
   frame(1);
   if (landedAt < 0 && T.Game.player.onGround) { landedAt = i; landCrouch = T.Game.player.landT; }
+}
+{
+  // regression: one jump press must not repeat forever
+  const p = T.Game.player;
+  p.state = 'idle'; p.stateT = 0; p.y = 0; p.onGround = true;
+  global.__key('keydown', 'w');
+  frame(4); global.__key('keyup', 'w');
+  let jumps = 0, wasAir = false;
+  for (let i = 0; i < 90; i++) { frame(1); if (!p.onGround && !wasAir) jumps++; wasAir = !p.onGround; }
+  check('one jump press = one jump', jumps === 1, 'jumps=' + jumps);
 }
 check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >= 0 && landCrouch > 0.1,
   'peak=' + peakY.toFixed(2) + 'm landedAfter=' + landedAt + 'f landT=' + landCrouch.toFixed(2));
@@ -212,6 +231,150 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   frame(20);
   check('the flash fades out', T.Game.enemy.rig.flashMats[0].emissive.r < 0.03,
     'emissiveR=' + T.Game.enemy.rig.flashMats[0].emissive.r.toFixed(3));
+}
+
+/* ---------------- 3b. combat depth ---------------- */
+{
+  const p = T.Game.player, e = T.Game.enemy;
+  const A = T.ATTACKS;
+  T.Game.ai.d.aggro = 0; T.Game.ai.d.react = 99; T.Game.ai.d.blockChance = 0;
+  p.reset(-0.55, 1); e.reset(0.55, -1); p.stamina = 100; e.hp = 100; e.attackCd = 999;
+
+  // --- light chain: three presses, three different cuts ---
+  p.state = 'idle'; p.stateT = 0; p.attackCd = 0; p.comboStep = 0;
+  const seen = [];
+  p.queueAttack('light'); seen.push(p.atk.key);
+  for (let i = 0; i < 12; i++) { frame(1); e.attackCd = 999; }
+  p.queueAttack('light'); seen.push(p.atk.key);
+  for (let i = 0; i < 12; i++) { frame(1); e.attackCd = 999; }
+  p.queueAttack('light'); seen.push(p.atk.key);
+  frame(2);
+  check('light attack chains into a 3-cut combo', seen.join(',') === 'light1,light2,light3', seen.join(' > '));
+
+  // --- heavy costs more and hits harder ---
+  p.reset(-0.55, 1); e.reset(0.55, -1); e.hp = 100; p.stamina = 100; p.state = 'idle'; p.attackCd = 0;
+  const st0 = p.stamina;
+  p.startAttack('heavy');
+  const heavyCost = st0 - p.stamina;
+  check('heavy attack costs more stamina than a light', heavyCost > 20, 'cost=' + heavyCost.toFixed(0));
+  for (let i = 0; i < 30; i++) { frame(1); e.attackCd = 999; p.x = -0.55; e.x = 0.55; }
+  check('heavy attack lands for more damage', 100 - e.hp >= 18, 'damage=' + (100 - e.hp).toFixed(1));
+
+  // --- blade-swept hit detection: reaches at 1.1 m, whiffs at 1.9 m ---
+  function swingAt(sep) {
+    p.reset(-sep / 2, 1); e.reset(sep / 2, -1); e.hp = 100; p.stamina = 100;
+    p.state = 'idle'; p.stateT = 0; p.attackCd = 0;
+    p.startAttack('light');
+    for (let i = 0; i < 40; i++) { frame(1); e.attackCd = 999; p.x = -sep / 2; e.x = sep / 2; p.vx = 0; e.vx = 0; }
+    return 100 - e.hp;
+  }
+  const nearDmg = swingAt(1.1), farDmg = swingAt(1.9);
+  check('blade actually reaches at 1.1 m', nearDmg > 0, 'damage=' + nearDmg.toFixed(1));
+  check('blade misses cleanly at 1.9 m', farDmg === 0, 'damage=' + farDmg.toFixed(1));
+
+  // --- high/low guard: a guard only stops the attacks it is set to stop ---
+  function guardUnit(atkKind, guard, stamina) {
+    e.reset(0.6, -1); e.hp = 100; e.stamina = stamina === undefined ? 100 : stamina;
+    e.blocking = true; e.guard = guard; e.blockStart = -9; e.state = 'block'; e.counterT = 0;
+    const r = e.takeHit(20, p, A[atkKind]);
+    return { dmg: 100 - e.hp, result: r.result, stamina: e.stamina, state: e.state };
+  }
+  const overVsLow = guardUnit('overhead', 'low');
+  const overVsHigh = guardUnit('overhead', 'high');
+  const lowVsHigh = guardUnit('low', 'high');
+  const swingVsHigh = guardUnit('light1', 'high');
+  check('overhead beats a low guard', overVsLow.result === 'hit' && overVsLow.dmg > 10, 'damage=' + overVsLow.dmg.toFixed(1));
+  check('overhead is stopped by a high guard', overVsHigh.result === 'blocked' && overVsHigh.dmg < 4, 'damage=' + overVsHigh.dmg.toFixed(1));
+  check('low sweep beats a high guard', lowVsHigh.result === 'hit', 'result=' + lowVsHigh.result);
+  check('mid cut is blocked by either guard', swingVsHigh.result === 'blocked', 'result=' + swingVsHigh.result);
+
+  // --- guard break on a heavy while blocking with no stamina left ---
+  const gb = guardUnit('heavy', 'high', 20);
+  check('heavy breaks a drained guard', gb.result === 'guardbreak' && gb.state === 'stagger',
+    'result=' + gb.result + ' stamina=' + gb.stamina.toFixed(0));
+
+  // --- perfect parry opens a counter window on the defender ---
+  p.reset(-0.6, 1); e.reset(0.6, -1); p.hp = 100; e.stamina = 100;
+  e.state = 'idle'; e.blocking = false;
+  e.setBlock(true, 'high'); e.blockStart = T.Game.time;      // blocked this instant = perfect timing
+  const pr = e.takeHit(12, p, A.light1);
+  check('perfect parry staggers the attacker', pr.result === 'parry' && p.state === 'stagger',
+    'result=' + pr.result + ' attacker=' + p.state);
+  check('parry grants a counter window', e.counterT > 0.5, 'counterT=' + e.counterT.toFixed(2));
+
+  // --- dodge i-frames ---
+  e.reset(0.6, -1); e.invulnT = 0.2;
+  const dr = e.takeHit(10, p, A.light1);
+  check('dodge grants invulnerability', dr.result === 'dodged' && e.hp === 100, 'result=' + dr.result);
+
+  // --- blade trail ---
+  p.reset(-1.6, 1); e.reset(1.6, -1); p.state = 'idle'; p.attackCd = 0;
+  let trailOn = false, maxDraw = 0;
+  p.startAttack('light');
+  for (let i = 0; i < 20; i++) { frame(1); e.attackCd = 999; if (p.rig.trail.mesh.visible) trailOn = true;
+    maxDraw = Math.max(maxDraw, p.rig.trail.geo.drawRange.count); }
+  check('blade leaves a sweeping trail ribbon', trailOn && maxDraw > 0, 'maxIndexCount=' + maxDraw);
+}
+
+/* ---------------- 3c. enemy AI ---------------- */
+{
+  const p = T.Game.player, e = T.Game.enemy;
+  const AI = T.AI, DIFFS = T.DIFFS;
+
+  // the difficulty ladder has to actually get harder
+  const ladder = ['easy', 'normal', 'hard'].map(k => DIFFS[k]);
+  check('difficulty ladder scales reaction, defence and punishing',
+    ladder[0].react > ladder[1].react && ladder[1].react > ladder[2].react &&
+    ladder[0].blockChance < ladder[2].blockChance &&
+    ladder[0].punishChance < ladder[2].punishChance,
+    'react ' + ladder.map(d => d.react).join('/'));
+
+  // a hard AI parries far more often than an easy one, given the same 400 reads
+  function defenceMix(diff) {
+    const ai = new AI(e, diff);
+    const tally = { parry: 0, block: 0, dodge: 0, retreat: 0, none: 0 };
+    for (let i = 0; i < 400; i++) {
+      const r = ai.pickDefence(T.ATTACKS.light1, 1.1);
+      tally[r || 'none']++;
+    }
+    return tally;
+  }
+  const easyMix = defenceMix('easy'), hardMix = defenceMix('hard');
+  check('hard AI defends more than easy AI',
+    (hardMix.parry + hardMix.block) > (easyMix.parry + easyMix.block),
+    'hard=' + (hardMix.parry + hardMix.block) + ' easy=' + (easyMix.parry + easyMix.block) + ' /400');
+  check('hard AI parries, easy AI rarely does', hardMix.parry > easyMix.parry * 3,
+    'hard=' + hardMix.parry + ' easy=' + easyMix.parry);
+  check('the AI also dodges', hardMix.dodge > 0, 'dodges=' + hardMix.dodge);
+
+  // the AI reads which height the player favours
+  const ai = new AI(e, 'normal');
+  for (let i = 0; i < 8; i++) { ai.seenAtk = i ? T.ATTACKS.low : null; ai.update(0.016, p); }
+  ai.heights.low = 9; ai.heights.high = 1;
+  check('AI adapts its stance to the player habits', ai.guardStance() === 'low', 'stance=' + ai.guardStance());
+
+  // it punishes a whiffed swing: reacts to a swing ending with an attack
+  T.Game.mode = 'fight'; T.Game.fighting = true;
+  p.reset(-0.9, 1); e.reset(0, -1);
+  const ai2 = T.Game.ai = new AI(e, 'hard');
+  ai2.plan = 'approach'; ai2.think = 0;
+  p.state = 'attack'; p.atk = T.ATTACKS.light1; p.stateT = 0.05;
+  frame(2);
+  p.state = 'idle'; p.atk = null;                       // the swing whiffed
+  p.hasHit = true;
+  frame(10);                                            // let any hitstop drain
+  check('AI notices a missed attack', ai2.punishT > 0, 'punishT=' + ai2.punishT.toFixed(2)
+    + ' seen=' + (ai2.seenAtk && ai2.seenAtk.key) + ' eDead=' + e.dead + ' fighting=' + T.Game.fighting
+    + ' pState=' + p.state + ' pAtk=' + (p.atk && p.atk.key) + ' dist=' + Math.abs(e.x - p.x).toFixed(2));
+  // let it act on the opening (defence is what it would otherwise pick, so pin it)
+  ai2.d.blockChance = 0; ai2.d.parryChance = 0; ai2.d.dodgeChance = 0;
+  ai2.think = 0; ai2.defendPlan = null; ai2.blockT = 0; e.setBlock(false);
+  let punished = false;
+  for (let i = 0; i < 40; i++) {
+    frame(1);
+    if (e.state === 'attack') { punished = true; break; }
+  }
+  check('AI punishes a missed attack', punished, 'enemy=' + e.state);
 }
 
 /* ---------------- 4. KO + blood ---------------- */
@@ -314,7 +477,52 @@ check('both visible at maximum arena separation',
   check('cool rim light separates the fighters', rim >= 1);
 }
 
-/* ---------------- 9. no japanese text anywhere ---------------- */
+/* ---------------- 9. graphics, audio and settings ---------------- */
+{
+  const sun = T.scene.userData.lights.sun;
+  const before = sun.shadow.mapSize.x;
+  T.applyQuality('low');
+  const low = sun.shadow.mapSize.x;
+  T.applyQuality('high');
+  const high = sun.shadow.mapSize.x;
+  check('quality setting drives shadow resolution', low < before && high > before,
+    'low=' + low + ' medium=' + before + ' high=' + high);
+
+  const fog0 = T.scene.fog.color.getHex();
+  const arenaNight = T.setArena('night');
+  const fogN = T.scene.fog.color.getHex();
+  const sunN = T.scene.userData.lights.sun.intensity;
+  T.setArena('sunset');
+  check('arenas relight the world (night is darker and bluer)',
+    arenaNight === 'night' && fogN !== fog0 && sunN < 1.0 && T.scene.fog.color.getHex() === fog0,
+    'nightFog=#' + fogN.toString(16) + ' sunI=' + sunN);
+
+  T.Game.shakeMag = 0;
+  T.Settings.shake = false;
+  T.Game.shake(0.3);
+  const noShake = T.Game.shakeMag;
+  T.Settings.shake = true;
+  T.Game.shake(0.3);
+  check('camera shake can be switched off', noShake === 0 && T.Game.shakeMag > 0.2);
+
+  const hasVolumes = T.Settings.volMaster >= 0 && T.Settings.volMusic >= 0 && T.Settings.volSfx >= 0;
+  check('audio mixers exist for master / music / effects', hasVolumes,
+    'master=' + T.Settings.volMaster + ' music=' + T.Settings.volMusic + ' sfx=' + T.Settings.volSfx);
+
+  // training mode: no timer, dummy opponent
+  T.Game.training = true;
+  T.Game.ai.dummy = true;
+  T.Game.enemy.reset(1.2, -1);
+  T.Game.player.reset(-1.2, 1);
+  const t0 = T.Game.timer;
+  frame(90);
+  check('training mode freezes the round timer', T.Game.timer === t0 && document.getElementById('timer').textContent === '∞',
+    'timer=' + T.Game.timer + '/' + t0 + ' hud=' + document.getElementById('timer').textContent);
+  T.Game.training = false;
+  T.Game.ai.dummy = false;
+}
+
+/* ---------------- 10. no japanese text anywhere ---------------- */
 {
   const cjk = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/;
   const bad = [];

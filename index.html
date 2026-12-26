@@ -20,6 +20,7 @@
       <button id="btnExit" class="icon-btn exit-btn hidden" title="Exit the duel (Esc)">✕</button>
       <button id="btnBlood" class="icon-btn" title="Toggle blood effects">🩸</button>
       <button id="btnSound" class="icon-btn" title="Toggle sound">🔊</button>
+      <button id="btnSettings" class="icon-btn" title="Settings">⚙</button>
       <button id="btnHelp" class="icon-btn" title="How to play">?</button>
     </div>
   </header>
@@ -74,19 +75,88 @@
               </div>
             </div>
 
+            <div class="home-diff">
+              <span class="diff-label">ARENA</span>
+              <div class="difficulty" id="arenas">
+                <button data-arena="sunset" class="diff-btn active">SUNSET DOJO</button>
+                <button data-arena="day" class="diff-btn">BAMBOO GROVE</button>
+                <button data-arena="night" class="diff-btn">MOONLIT CASTLE</button>
+              </div>
+            </div>
+
+            <div class="home-diff">
+              <span class="diff-label">MODE</span>
+              <div class="difficulty" id="modes">
+                <button id="btnModeDuel" class="diff-btn active">DUEL · BEST OF 3</button>
+                <button id="btnModeTraining" class="diff-btn">TRAINING</button>
+              </div>
+            </div>
+
             <button id="btnFight" class="btn-primary btn-home">⚔ &nbsp;START THE DUEL</button>
             <p class="home-enter">or press <kbd>Enter</kbd></p>
 
             <div class="controls-grid home-controls">
               <div><kbd>A</kbd><kbd>D</kbd> Move</div>
               <div><kbd>W</kbd> Jump</div>
-              <div><kbd>J</kbd> Attack</div>
-              <div><kbd>K</kbd> Block</div>
-              <div><kbd>L</kbd> Dash strike</div>
+              <div><kbd>J</kbd> Light chain</div>
+              <div><kbd>U</kbd> Heavy attack</div>
+              <div><kbd>K</kbd> Block · <kbd>S</kbd>+<kbd>K</kbd> low</div>
+              <div><kbd>W</kbd>/<kbd>S</kbd>+<kbd>J</kbd> High / low cut</div>
+              <div><kbd>L</kbd> Dash · <kbd>S</kbd>+<kbd>L</kbd> dodge</div>
               <div><kbd>P</kbd> Pause</div>
             </div>
             <p class="stats-line" id="statsLine"></p>
           </div>
+        </div>
+      </div>
+
+      <!-- Settings overlay -->
+      <div id="settings" class="overlay hidden">
+        <div class="panel settings-panel">
+          <div class="panel-badge">SETTINGS</div>
+          <h2 class="settings-title">OPTIONS</h2>
+
+          <div class="set-row">
+            <span class="set-label">Graphics quality</span>
+            <div class="seg" id="setQuality">
+              <button data-q="low">LOW</button>
+              <button data-q="medium" class="active">MEDIUM</button>
+              <button data-q="high">HIGH</button>
+            </div>
+          </div>
+
+          <div class="set-row">
+            <span class="set-label">Arena</span>
+            <div class="seg" id="setArena">
+              <button data-arena="sunset" class="active">SUNSET</button>
+              <button data-arena="day">GROVE</button>
+              <button data-arena="night">NIGHT</button>
+            </div>
+          </div>
+
+          <div class="set-row">
+            <label class="set-label" for="volMaster">Master volume</label>
+            <input id="volMaster" class="slider" type="range" min="0" max="100" value="90">
+          </div>
+          <div class="set-row">
+            <label class="set-label" for="volMusic">Music</label>
+            <input id="volMusic" class="slider" type="range" min="0" max="100" value="50">
+          </div>
+          <div class="set-row">
+            <label class="set-label" for="volSfx">Effects</label>
+            <input id="volSfx" class="slider" type="range" min="0" max="100" value="90">
+          </div>
+
+          <div class="set-row">
+            <span class="set-label">Camera shake</span>
+            <div class="seg" id="setShake">
+              <button data-shake="on" class="active">ON</button>
+              <button data-shake="off">OFF</button>
+            </div>
+          </div>
+
+          <p class="set-note">Settings are saved on this device. Quality below HIGH reduces shadow resolution and effect density — useful on phones.</p>
+          <button id="btnCloseSettings" class="btn-primary">DONE</button>
         </div>
       </div>
 
@@ -96,9 +166,12 @@
           <h2>How to Play</h2>
           <ul class="help-list">
             <li><b>Move:</b> A / D or Arrow keys &nbsp;•&nbsp; <b>Jump:</b> W / ↑</li>
-            <li><b>Attack:</b> J — slash with your katana</li>
-            <li><b>Block:</b> Hold K — reduces damage. Tap just before impact to <b>parry</b>!</li>
-            <li><b>Dash Strike:</b> L — lunging attack, costs stamina</li>
+            <li><b>Light chain:</b> J — three cuts in a row, each one different</li>
+            <li><b>Heavy:</b> U — slow, breaks guards</li>
+            <li><b>High / low:</b> W+J overhead (beats a low guard) · S+J sweep (beats a high guard)</li>
+            <li><b>Block:</b> hold K — tap it just before impact for a <b>perfect parry</b>, then counter</li>
+            <li><b>Dash:</b> L · <b>Dodge:</b> S+L — a backstep with brief invulnerability</li>
+            <li>Running out of stamina leaves you <b>exhausted</b> and unable to guard</li>
             <li>Watch your <span class="stamina-dot"></span> stamina — attacks &amp; blocks drain it. Empty = exhausted!</li>
             <li>First to win <b>2 rounds</b> takes the match. Timer KO goes to higher HP.</li>
             <li>⏸ <b>Pause:</b> press P or tap the pause button (top right) — the fight freezes.</li>
@@ -154,12 +227,13 @@
       </div>
       <div class="tc-group">
         <button class="tc-btn attack" data-key="attack">⚔️</button>
+        <button class="tc-btn heavy" data-key="heavy">💥</button>
         <button class="tc-btn block" data-key="block">🛡️</button>
         <button class="tc-btn dash" data-key="dash">💨</button>
       </div>
     </div>
 
-    <p class="footer-hint">Keyboard: A/D move • W jump • J attack • K block • L dash • P pause &nbsp;|&nbsp; Works on mobile too</p>
+    <p class="footer-hint">J light chain &nbsp;·&nbsp; U heavy &nbsp;·&nbsp; W+J overhead &nbsp;·&nbsp; S+J low sweep &nbsp;·&nbsp; K block (S+K low guard) &nbsp;·&nbsp; L dash &nbsp;·&nbsp; S+L dodge &nbsp;·&nbsp; P pause</p>
   </main>
 </div>
 
