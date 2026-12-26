@@ -654,8 +654,15 @@ function buildWorld() {
   })();
 
   /* ================= ground ================= */
+  const groundTex = makeGroundTexture();
+  // a single 1024px map stretched over 80 m is mush: tile it so the gravel reads
+  groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
+  groundTex.repeat.set(6, 4);
+  if (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy) {
+    groundTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  }
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 60),
-    new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 1 }));
+    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   scene.userData.ground = ground;
   scene.userData.wind = scene.userData.wind || [];      // anything that bends in the wind
@@ -962,20 +969,43 @@ function updateEmbers(dt, t) {
 let petalGeo, petalPos, petals = [];
 function initPetals() {
   petalGeo = new THREE.BufferGeometry();
-  petalPos = new Float32Array(40 * 3);
-  for (let i = 0; i < 40; i++) { petals.push({ x: rand(-14, 14), y: rand(0, 8), z: rand(-6, 3), ph: rand(0, 6.28), s: rand(0.4, 1) }); }
+  petalPos = new Float32Array(90 * 3);
+  for (let i = 0; i < 90; i++) { petals.push({ x: rand(-14, 14), y: rand(0, 8), z: rand(-6, 3), ph: rand(0, 6.28), s: rand(0.4, 1) }); }
   petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3).setUsage(THREE.DynamicDrawUsage));
   const pts = new THREE.Points(petalGeo, new THREE.PointsMaterial({ color: 0xfb7185, map: dotTexture(), size: 0.12, depthWrite: false, transparent: true, opacity: 0.8 }));
   pts.frustumCulled = false; scene.add(pts);
 }
 function updatePetals(t, dt) {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 90; i++) {
     const p = petals[i];
     p.y -= 0.45 * p.s * dt * 3; p.x += Math.sin(t * 0.001 + p.ph) * dt * 0.8;
     if (p.y < 0) { p.y = rand(6, 8); p.x = rand(-14, 14); }
     petalPos[i * 3] = p.x; petalPos[i * 3 + 1] = p.y; petalPos[i * 3 + 2] = p.z;
   }
   petalGeo.attributes.position.needsUpdate = true;
+}
+
+/* soft contact shadow so the fighters sit on the ground instead of hovering */
+let contactTex = null;
+function makeContactShadow() {
+  if (!contactTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g2 = c.getContext('2d');
+    const rg = g2.createRadialGradient(64, 64, 4, 64, 64, 62);
+    rg.addColorStop(0, 'rgba(0,0,0,0.62)');
+    rg.addColorStop(0.55, 'rgba(0,0,0,0.28)');
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g2.fillStyle = rg; g2.fillRect(0, 0, 128, 128);
+    contactTex = new THREE.CanvasTexture(c);
+  }
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0),
+    new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, opacity: 0.85,
+      depthWrite: false, color: 0x000000 }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.012;
+  mesh.renderOrder = 1;
+  if (webglOK) scene.add(mesh);
+  return mesh;
 }
 
 /* ================= sky environment (PBR reflections) ================= */
@@ -1401,6 +1431,10 @@ class ExternalRig {
     if (this.opts.flip) this.root.scale.z = -Math.abs(this.root.scale.z);
   }
 
+  stopAll() {
+    if (this.mixer) this.mixer.stopAllAction();
+    this.current = null; this.currentName = '';
+  }
   dispose() {
     if (this.mixer) this.mixer.stopAllAction();
     if (this.root.parent) this.root.parent.remove(this.root);
@@ -1700,6 +1734,7 @@ function buildFighter(colors) {
 
   // materials that light up when this fighter takes a hit
   rig.flashMats = [skin, skinShadow, hair, kimono, hakama, obi, leather];
+  rig.contact = makeContactShadow();
 
   return rig;
 }
@@ -1791,7 +1826,7 @@ class Fighter {
     this.dripT = 0; this.landT = 0; this.flashT = 0;
     this.atk = null; this.comboStep = 0; this.buffer = null; this.bufferT = 0;
     this.staggerT = 0; this.dodgeT = 0; this.invulnT = 0;
-    this.counterT = 0; this.exhaustT = 0; this.stepPhase = 0;
+    this.counterT = 0; this.exhaustT = 0; this.stepPhase = 0; this.blockShakeT = 0;
     this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0;
     this.drawT = 0; this.eyeYaw = 0; this.eyePitch = 0;
     this.mv = 0; this.sp = newSprings();
@@ -1843,7 +1878,25 @@ class Fighter {
     this.zone = null;
     returnSword(this.rig);
     if (this.rig) { this.rig.fall.position.y = 0; this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
+    this.resetRigPose();
     this.syncRig();
+  }
+  /* nothing from the previous round may survive: a fighter that died with the
+     blade flung out must come back in a clean guard, not holding a corpse pose */
+  resetRigPose() {
+    if (this.ext) {
+      this.ext.stopAll();
+      this.ext.play('idle', { fade: 0 });
+    }
+    if (!this.rig) return;
+    const r = this.rig;
+    if (r.fall) { r.fall.rotation.set(0, 0, 0); r.fall.position.y = 0; }
+    if (r.arc) { r.arc.material.opacity = 0; r.arc.visible = false; }
+    if (r.trail) { r.trail.mesh.visible = false; r.trail.geo.setDrawRange(0, 0); }
+    this.trailPts.length = 0;
+    // dt = 1 makes every blend factor 1, so the neutral guard is written instantly
+    poseFighter(this, 0, 1);
+    if (r.group) r.group.visible = true;
   }
   canAct() {
     return !this.dead && this.staggerT <= 0 && this.exhaustT <= 0 &&
@@ -1853,7 +1906,7 @@ class Fighter {
   /* queue an attack; a second press during a swing chains the next cut */
   queueAttack(kind) {
     this.buffer = kind || 'light';
-    this.bufferT = 0.26;                 // forgiving window, like a real fighting game
+    this.bufferT = 0.32;                 // forgiving window, like a real fighting game
     const ok = this.startAttack(this.buffer);
     if (ok) { this.buffer = null; this.bufferT = 0; }
     return ok;
@@ -1885,12 +1938,14 @@ class Fighter {
     Sound.swing(spec.key);
     return true;
   }
-  startDash() {
+  startDash(dir) {
     if (!this.canAct() || this.dashCd > 0 || this.stamina < ATTACKS.dash.cost || !this.onGround) return false;
+    const d = (dir === 1 || dir === -1) ? dir : this.facing;
     this.stamina -= ATTACKS.dash.cost; this.dashCd = ATTACKS.dash.cd;
     this.state = 'attack'; this.stateT = 0; this.hasHit = false; this.blocking = false;
     this.atk = ATTACKS.dash; this.attackCd = ATTACKS.dash.cd; this.comboStep = 0;
-    this.vx = this.facing * 9.5; this.trailPts.length = 0;
+    this.facing = d;                     // the lunge follows the blade
+    this.vx = d * 9.5; this.trailPts.length = 0;
     Sound.swing('dash');
     return true;
   }
@@ -2021,9 +2076,11 @@ class Fighter {
       }
       Sound.clang(); spawnSparks(wp.x, wp.y, wp.z, 12);
       Game.shake(0.04); Game.hitstop(0.04);
+      this.blockShakeT = 0.2;                 // the blade rings against the blow
       // a blocked heavy still hurts: guards wear down under committed blows
       const chip = dmg * (atk.guardBreak ? 0.3 : 0.15);
       this.hp = Math.max(0, this.hp - chip);
+      if (chip >= 0.5) floatDamage(this.x, 1.35, chip, 'block');
       return { result: 'blocked', dmg: chip };
     }
 
@@ -2054,6 +2111,7 @@ class Fighter {
     }
     const heavyHit = atk.poise >= 3 || zone === 'head';
     if (heavyHit) Sound.bloodHeavy(); else Sound.bloodHit();
+    floatDamage(this.x, this.contactY || 1.2, dmg, zone === 'head' ? 'head' : '');
     const bloodN = Math.round((atk.poise >= 3 ? 62 : 38) * (zone === 'head' ? 1.3 : (zone === 'legs' ? 0.7 : 1)));
     spawnBlood(wp.x, wp.y, wp.z, attacker.facing, bloodN, atk.poise >= 3 ? 5 : 3.6);
     splat(this.x + attacker.facing * 0.4, rand(-0.3, 0.3), rand(0.25, 0.5));
@@ -2067,7 +2125,7 @@ class Fighter {
     }
     attacker.combo++; attacker.comboT = 1.5;
     Game.stats.maxCombo = Math.max(Game.stats.maxCombo, attacker.combo);
-    if (attacker.combo >= 2) showCombo(attacker.combo + ' HIT COMBO', '#22d3ee');
+    if (attacker.combo >= 2) showCombo(comboRank(attacker.combo) + ' RANK · ' + attacker.combo + ' HIT', attacker.combo >= 4 ? '#fbbf24' : '#22d3ee');
     if (this.hp <= 0) {
       this.sp.fall.v = 2.6; this.dead = true; this.state = 'ko'; this.stateT = 0; this.vy = 3.2; this.vx = attacker.facing * 2;
       Sound.ko(); Game.shake(0.22);
@@ -2102,6 +2160,7 @@ class Fighter {
       this.facing = want;
     }
     this.turnT = Math.max(0, this.turnT - dt);
+    this.blockShakeT = Math.max(0, (this.blockShakeT || 0) - dt);
 
     // a queued press fires as soon as the fighter can act again
     if (this.buffer) {
@@ -2446,6 +2505,15 @@ window.addEventListener('keydown', e => {
   if (k === 'u' || k === 'i') heavyQueued = true;
   if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) dodgeQueued = true; else dashQueued = true; }
   if (k === 'w' || k === 'arrowup') jumpQueued = true;
+  if (k === ' ') { dodgeQueued = true; return; }                 // space = dodge
+  if (k === 'q') focusQueued = true;                             // Q = focus (slow motion)
+  // double-tap A / D to dash that way
+  if (k === 'a' || k === 'arrowleft' || k === 'd' || k === 'arrowright') {
+    const dir = (k === 'a' || k === 'arrowleft') ? -1 : 1;
+    const t = performance.now();
+    if (tapDir === dir && t - tapAt < 260) { dashDir = dir; dashQueued = true; tapDir = 0; }
+    else { tapDir = dir; tapAt = t; }
+  }
   if (k === 'escape') {
     if (!$('settings').classList.contains('hidden')) { closeSettings(); return; }
     if (!$('exitConfirm').classList.contains('hidden')) {
@@ -2461,13 +2529,26 @@ window.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+/* mouse: left click cuts, right button holds guard - the same actions as the keys */
+if (renderer && renderer.domElement) {
+  renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+  renderer.domElement.addEventListener('pointerdown', e => {
+    Sound.ensure();
+    if (e.button === 2) { keys['k'] = true; return; }
+    if (e.button === 1) { jumpQueued = true; return; }
+    attackQueued = true; pendingAttack = 'light';
+  });
+  window.addEventListener('pointerup', e => { if (e.button === 2) keys['k'] = false; });
+}
 document.querySelectorAll('.tc-btn').forEach(btn => {
   const key = btn.dataset.key;
   const on = e => { e.preventDefault(); Sound.ensure(); touch[key] = true;
     if (key === 'attack') { attackQueued = true; pendingAttack = 'light'; }
     if (key === 'heavy') heavyQueued = true;
     if (key === 'dash') dashQueued = true;
-    if (key === 'jump') jumpQueued = true; };
+    if (key === 'jump') jumpQueued = true;
+    if (key === 'focus') focusQueued = true; };
   const off = e => { e.preventDefault(); touch[key] = false; };
   btn.addEventListener('pointerdown', on); btn.addEventListener('pointerup', off);
   btn.addEventListener('pointerleave', off); btn.addEventListener('pointercancel', off);
@@ -2493,7 +2574,12 @@ function readPlayerInput() {
   if (attackQueued) { p.queueAttack(pendingAttack); attackQueued = false; pendingAttack = 'light'; }
   if (heavyQueued) { p.queueAttack('heavy'); heavyQueued = false; }
   if (dodgeQueued) { if (p.startDodge()) dodgeQueued = false; }
-  if (dashQueued) { if (p.startDash()) dashQueued = false; }
+  if (dashQueued) {
+    // double-tapping left/right dashes that way; otherwise dash toward the opponent
+    const dir = dashDir || p.facing;
+    dashDir = 0;
+    if (p.startDash(dir)) dashQueued = false;
+  }
 }
 
 /* ================= Flow ================= */
@@ -2501,6 +2587,53 @@ const hud = $('hud'), menu = $('menu'), help = $('help'), over = $('gameover'),
       announceEl = $('announce'), comboEl = $('combo'), vignette = $('bloodVignette'),
       impactFlash = $('impactFlash');
 let announceTimer = null, comboTimer = null, paused = false;
+let focusQueued = false, focusT = 0, focusCd = 0, tapDir = 0, tapAt = 0, dashDir = 0;
+const FOCUS = { dur: 2.4, cd: 11, scale: 0.42, cost: 28 };
+
+/* FOCUS: the world slows, you do not. Costs stamina, has a cooldown, shown in the HUD. */
+function updateFocus(realDt) {
+  focusCd = Math.max(0, focusCd - realDt);
+  if (focusQueued) {
+    focusQueued = false;
+    const p = Game.player;
+    const ok = p && !p.dead && Game.mode === 'fight' && focusCd <= 0 && focusT <= 0 && p.stamina >= FOCUS.cost;
+    if (ok) {
+      focusT = FOCUS.dur; focusCd = FOCUS.cd; p.stamina -= FOCUS.cost;
+      Sound.counter(); announce('FOCUS', 'focus', 700); Game.stats.focus = (Game.stats.focus || 0) + 1;
+    } else Sound.fail();
+  }
+  if (focusT > 0) focusT = Math.max(0, focusT - realDt);
+  // the finishing-blow slow motion owns the clock while it runs; focus fills in around it
+  if (focusT > 0) { if (!cinematic) Game.timeScale = FOCUS.scale; }
+  else if (!cinematic && Game.timeScale !== 1) Game.timeScale = 1;
+  const fill = $('focusFill');
+  if (fill) {
+    fill.style.width = (focusT > 0 ? (focusT / FOCUS.dur) * 100 : (1 - focusCd / FOCUS.cd) * 100) + '%';
+    fill.className = 'fill' + (focusT > 0 ? ' active' : focusCd <= 0 ? ' ready' : '');
+  }
+}
+
+/* ---- floating damage numbers: world position -> screen ---- */
+let dmgLayer = null;
+function floatDamage(worldX, worldY, amount, kind) {
+  if (!webglOK || !camera) return;
+  if (!dmgLayer) dmgLayer = document.getElementById('dmgLayer');
+  if (!dmgLayer || typeof dmgLayer.appendChild !== 'function') return;
+  const v = _sv.a.set(worldX, worldY, 0).project(camera);
+  if (v.z > 1) return;
+  const el = document.createElement('div');
+  el.className = 'dmg' + (kind ? ' ' + kind : '');
+  el.textContent = (kind === 'block' ? '-' : '') + Math.round(amount);
+  el.style.left = ((v.x * 0.5 + 0.5) * 100) + '%';
+  el.style.top = ((-v.y * 0.5 + 0.5) * 100) + '%';
+  dmgLayer.appendChild(el);
+  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 900);
+}
+
+/* combo rank: the longer the chain, the higher the letter */
+function comboRank(n) {
+  return n >= 5 ? 'S' : n >= 4 ? 'A' : n >= 3 ? 'B' : n >= 2 ? 'C' : 'D';
+}
 function announce(text, cls, ms) {
   announceEl.textContent = text; announceEl.className = 'announce' + (cls ? ' ' + cls : '');
   clearTimeout(announceTimer);
@@ -2516,7 +2649,9 @@ function updateWins() {
 }
 function startMatch() {
   Sound.ensure(); Sound.click();
-  Game.pWins = 0; Game.eWins = 0; Game.round = 1; Game.stats = { hits: 0, parries: 0 };
+  if (!DIFFS[Game.diff]) Game.diff = 'normal';        // never build an AI from a missing preset
+  Game.pWins = 0; Game.eWins = 0; Game.round = 1;
+  Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
   Game.ai = new AI(Game.enemy, Game.diff);
   $('enemyName').textContent = DIFFS[Game.diff].name;
   clearSplat();
@@ -2528,6 +2663,8 @@ function startMatch() {
 }
 function startRound() {
   Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
+  // iaido draw on the "ROUND N" beat, so the blades are out exactly as FIGHT! lands
+  Game.player.startDraw(); Game.enemy.startDraw();
   Game.timer = 60; Game.timerAcc = 0; Game.mode = 'intro'; Game.fighting = false;
   $('roundLabel').textContent = 'ROUND ' + Game.round;
   announce('ROUND ' + Game.round, '', 1000);
@@ -2535,6 +2672,9 @@ function startRound() {
 }
 function endRound(winner) {
   Game.mode = 'roundEnd'; Game.fighting = false;
+  const champ = winner === 'player' ? Game.player : Game.enemy;
+  const loser = winner === 'player' ? Game.enemy : Game.player;
+  if (champ && !champ.dead && !loser.dead) champ.startVictory();
   if (winner === 'player') Game.pWins++; else Game.eWins++;
   updateWins();
   const ko = Game.player.dead || Game.enemy.dead;
@@ -2609,10 +2749,23 @@ function askExit() {
 }
 
 /* ================= UI wiring ================= */
-document.querySelectorAll('.diff-btn').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('.diff-btn').forEach(x => x.classList.remove('active'));
-  b.classList.add('active'); Game.diff = b.dataset.diff; Sound.ensure(); Sound.click();
+/* difficulty, arena and mode buttons all share the .diff-btn look, so each group
+   is scoped to its own container - otherwise picking MODE wiped the difficulty
+   selection and left Game.diff undefined (which crashed the AI builder). */
+const diffBtns = document.querySelectorAll('#difficulty .diff-btn');
+function pickDifficulty(key) {
+  if (DIFFS[key]) Game.diff = key;
+  syncDiffButtons();
+  return Game.diff;
+}
+diffBtns.forEach(b => b.addEventListener('click', () => {
+  if (!b.dataset.diff) return;
+  pickDifficulty(b.dataset.diff);
+  Sound.ensure(); Sound.click();
 }));
+function syncDiffButtons() {
+  diffBtns.forEach(b => b.classList.toggle('active', b.dataset.diff === Game.diff));
+}
 $('btnFight').addEventListener('click', startMatch);
 $('btnRematch').addEventListener('click', startMatch);
 $('btnMenu').addEventListener('click', exitToHome);
@@ -2658,12 +2811,16 @@ function syncSettingsUI() {
 }
 
 /* ---- modes: duel vs training ---- */
-function setMode(training) {
+function pickMode(training) {
   Game.training = !!training;
-  $('btnModeDuel').classList.toggle('active', !training);
-  $('btnModeTraining').classList.toggle('active', !!training);
   if (Game.ai) Game.ai.dummy = !!training;
-  Sound.click();
+  syncModeButtons();
+  return Game.training;
+}
+function setMode(training) { pickMode(training); Sound.click(); }
+function syncModeButtons() {
+  $('btnModeDuel').classList.toggle('active', !Game.training);
+  $('btnModeTraining').classList.toggle('active', !!Game.training);
 }
 $('btnModeDuel').addEventListener('click', () => setMode(false));
 $('btnModeTraining').addEventListener('click', () => setMode(true));
@@ -3168,8 +3325,12 @@ function poseFighter(f, t, dt) {
     r.ankleR.rotation.z = grounded ? -(r.legR.rotation.z + r.kneeR.rotation.z) : 0.2;
     r.ankleL.rotation.z = grounded ? -(r.legL.rotation.z + r.kneeL.rotation.z) : 0.2;
   }
+  // a blocked blow makes the blade judder for a moment
+  if (f.blockShakeT > 0) wristZ += Math.sin(t * 0.09) * 0.22 * (f.blockShakeT / 0.2);
   if (!r.drop) r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
   if (!r.drop) r.sword.rotation.z = lerp(r.sword.rotation.z, wristZ, f.state === 'attack' ? kAtk : Math.min(1, dt * 20));
+  //
+  //
 
   r.fall.rotation.z = f.state === 'ko' ? fallZ : lerp(r.fall.rotation.z, fallZ, k);
   // rest the back on the gravel instead of sinking half into it
@@ -3190,6 +3351,14 @@ function poseFighter(f, t, dt) {
   feedBladeTrail(f, dt);
 
   r.wound.visible = bloodOn && f.hp < 100;
+
+  // contact shadow follows the body and fades as the fighter leaves the ground
+  if (r.contact) {
+    r.contact.position.x = f.x;
+    const air = clamp(f.y / 1.6, 0, 1);
+    r.contact.scale.setScalar(1 - air * 0.35);
+    r.contact.material.opacity = 0.8 * (1 - air * 0.65);
+  }
 
   // impact flash: the struck body lights up red for a split second
   if (r.flashMats) {
@@ -3228,6 +3397,19 @@ function bootAssets() {
 }
 
 /* ================= HUD ================= */
+function setHpNumber(el, f) {
+  if (!el) return;
+  const v = Math.max(0, Math.ceil(f.hp));
+  const txt = String(v);
+  if (el.textContent !== txt) {
+    el.textContent = txt;
+    el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit');
+  }
+  const frac = f.hp / (f.maxHp || 100);
+  el.classList.toggle('low', frac <= 0.25);
+  el.classList.toggle('mid', frac > 0.25 && frac <= 0.5);
+}
+
 function updateHUD() {
   const p = Game.player, e = Game.enemy; if (!p) return;
   $('pHp').style.width = (p.hp / p.maxHp * 100) + '%';
@@ -3237,6 +3419,9 @@ function updateHUD() {
   const pBar = $('pHp').parentElement, eBar = $('eHp').parentElement;
   if (pBar) pBar.classList.toggle('low', p.hp / p.maxHp < 0.3);
   if (eBar) eBar.classList.toggle('low', e.hp / e.maxHp < 0.3);
+  // health printed as a number: 100 -> 0, colour-coded, punched on damage
+  setHpNumber($('pHpNum'), p);
+  setHpNumber($('eHpNum'), e);
   $('pSt').style.width = p.stamina + '%';
   $('eSt').style.width = e.stamina + '%';
   const timerEl = $('timer');
@@ -3271,6 +3456,7 @@ function loop(now) {
   const realDt = dt;
   if (Game.timeScale && Game.timeScale !== 1) dt *= Game.timeScale;
   updateCinematic(realDt);
+  updateFocus(realDt);
   if (paused) { renderer.render(scene, camera); return; }
   Game.time += dt;
   if (Game.hitstopT > 0) { Game.hitstopT -= dt; renderer.render(scene, camera); return; }

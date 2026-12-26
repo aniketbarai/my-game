@@ -81,12 +81,15 @@ const frame = (n) => { for (let i = 0; i < n; i++) { now += 16; for (;;) { const
 const { Game, ATTACKS, segSegDist } = T;
 T.startMatch(); frame(150);
 const p = Game.player, e = Game.enemy;
-Game.ai.d.aggro = 0; Game.ai.d.react = 99; Game.ai.d.blockChance = 0;
+// a passive dummy: this probe measures blade reach, not the AI's defence
+Game.ai.dummy = true;
+if (Game.ai.d) { Game.ai.d.aggro = 0; Game.ai.d.react = 99; Game.ai.d.blockChance = 0; }
 e.attackCd = 999; e.dashCd = 999;
 
 function trial(kind, sep) {
   p.reset(-sep / 2, 1); e.reset(sep / 2, -1);
   e.hp = 100; e.state = 'idle'; e.attackCd = 999; e.dashCd = 999;
+  e.blocking = false; e.invulnT = 0;
   p.stamina = 100; p.attackCd = 0; p.state = 'idle'; p.stateT = 0;
   const ok = p.startAttack(kind);
   let minD = 99;

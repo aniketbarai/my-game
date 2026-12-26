@@ -38,8 +38,9 @@
       <div id="hud" class="hud hidden">
         <div class="fighter-hud left">
           <div class="name">YOU <span id="pWins" class="wins"></span></div>
-          <div class="bar hp"><div id="pHp" class="fill"></div><div class="ghost" id="pHpGhost"></div></div>
+          <div class="bar hp"><div id="pHp" class="fill"></div><div class="ghost" id="pHpGhost"></div><span class="hp-num" id="pHpNum">100</span></div>
           <div class="bar stamina"><div id="pSt" class="fill"></div></div>
+          <div class="bar focus"><div id="focusFill" class="fill"></div><span class="focus-label">FOCUS <kbd>Q</kbd></span></div>
         </div>
         <div class="timer-box">
           <div id="timer">60</div>
@@ -47,10 +48,13 @@
         </div>
         <div class="fighter-hud right">
           <div class="name"><span id="eWins" class="wins"></span> <span id="enemyName">RONIN</span></div>
-          <div class="bar hp"><div id="eHp" class="fill"></div><div class="ghost" id="eHpGhost"></div></div>
+          <div class="bar hp"><div id="eHp" class="fill"></div><div class="ghost" id="eHpGhost"></div><span class="hp-num" id="eHpNum">100</span></div>
           <div class="bar stamina"><div id="eSt" class="fill"></div></div>
         </div>
       </div>
+
+      <!-- Floating damage numbers -->
+      <div id="dmgLayer" class="dmg-layer"></div>
 
       <!-- Center announcement -->
       <div id="announce" class="announce hidden"></div>
@@ -69,6 +73,7 @@
               <button data-diff="normal" class="diff-btn active">Normal</button>
               <button data-diff="hard" class="diff-btn">Hard</button>
             </div>
+
           </div>
           <div class="home-row">
             <span class="diff-label">Arena</span>
@@ -168,7 +173,9 @@
             <li><b>Heavy:</b> U — slow, breaks guards</li>
             <li><b>High / low:</b> W+J overhead (beats a low guard) · S+J sweep (beats a high guard)</li>
             <li><b>Block:</b> hold K — tap it just before impact for a <b>perfect parry</b>, then counter</li>
-            <li><b>Dash:</b> L · <b>Dodge:</b> S+L — a backstep with brief invulnerability</li>
+            <li><b>Dash:</b> L · double-tap A/D to lunge that way · <b>Dodge:</b> S+L or Space</li>
+            <li><b>Focus:</b> Q — the world drops to 42% speed for 2.4 s. Costs stamina, 11 s cooldown.</li>
+            <li><b>Mouse:</b> left click cuts, hold right click to guard.</li>
             <li>Running out of stamina leaves you <b>exhausted</b> and unable to guard</li>
             <li>Watch your <span class="stamina-dot"></span> stamina — attacks &amp; blocks drain it. Empty = exhausted!</li>
             <li>First to win <b>2 rounds</b> takes the match. Timer KO goes to higher HP.</li>
@@ -228,6 +235,7 @@
         <button class="tc-btn heavy" data-key="heavy">💥</button>
         <button class="tc-btn block" data-key="block">🛡️</button>
         <button class="tc-btn dash" data-key="dash">💨</button>
+        <button class="tc-btn focus" data-key="focus">◎</button>
       </div>
     </div>
 

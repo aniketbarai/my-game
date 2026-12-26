@@ -295,3 +295,41 @@ button:focus-visible,.diff-btn:focus-visible{outline:2px solid var(--cyan);outli
 .asset-status { font-size: 12px; letter-spacing: .04em; color: #cbd5e1; text-align: right; max-width: 60%; line-height: 1.35; }
 .asset-status.warn { color: #fbbf24; }
 .asset-status.ok { color: #34d399; }
+
+/* HEALTH AS A NUMBER: 100 at full, 0 at death */
+.bar.hp { position: relative; }
+.hp-num {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  font: 700 12px/1 "Inter", system-ui, sans-serif; letter-spacing: .04em;
+  color: #f8fafc; text-shadow: 0 1px 3px rgba(0,0,0,.85); pointer-events: none;
+  transition: color .18s ease;
+}
+.hp-num.mid { color: #fbbf24; }
+.hp-num.low { color: #f43f5e; }
+.hp-num.hit { animation: hpPunch .22s ease; }
+@keyframes hpPunch { 0% { transform: translateY(-50%) scale(1.28); } 100% { transform: translateY(-50%) scale(1); } }
+
+/* FOCUS METER */
+.bar.focus { height: 6px; margin-top: 4px; position: relative; background: rgba(15,23,42,.7); }
+.bar.focus .fill { height: 100%; width: 0%; background: linear-gradient(90deg,#0ea5e9,#38bdf8); transition: width .18s linear; }
+.bar.focus .fill.ready { background: linear-gradient(90deg,#22d3ee,#a5f3fc); box-shadow: 0 0 8px rgba(56,189,248,.55); }
+.bar.focus .fill.active { background: linear-gradient(90deg,#f59e0b,#fde68a); box-shadow: 0 0 12px rgba(251,191,36,.7); }
+.focus-label { position: absolute; right: 6px; top: -13px; font: 600 9px/1 system-ui, sans-serif; letter-spacing: .12em; color: #7dd3fc; opacity: .85; }
+.focus-label kbd { font-size: 8px; padding: 0 2px; }
+
+/* floating damage numbers */
+.dmg-layer { position: fixed; inset: 0; pointer-events: none; z-index: 12; }
+.dmg {
+  position: absolute; transform: translate(-50%,-50%);
+  font: 800 20px/1 "Inter", system-ui, sans-serif; color: #fef2f2;
+  text-shadow: 0 2px 6px rgba(0,0,0,.9), 0 0 12px rgba(244,63,94,.55);
+  animation: dmgFloat .9s cubic-bezier(.2,.8,.3,1) forwards;
+}
+.dmg.head { color: #fbbf24; font-size: 26px; text-shadow: 0 2px 8px rgba(0,0,0,.95), 0 0 16px rgba(251,191,36,.7); }
+.dmg.block { color: #93c5fd; font-size: 15px; text-shadow: 0 1px 4px rgba(0,0,0,.9); }
+@keyframes dmgFloat {
+  0%   { opacity: 0; transform: translate(-50%,-50%) scale(.6); }
+  18%  { opacity: 1; transform: translate(-50%,-62%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%,-150%) scale(.95); }
+}
+.announce.focus { color: #38bdf8; text-shadow: 0 0 24px rgba(56,189,248,.8); letter-spacing: .3em; }
