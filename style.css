@@ -111,11 +111,6 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 }
 .home-wrap{width:100%;max-width:640px;}
 .home-main{position:relative;text-align:left;}
-.home-kanji{
-  position:absolute;top:-.52em;left:-.1em;font-family:serif;font-weight:900;
-  font-size:clamp(110px,20vw,240px);line-height:1;color:rgba(225,29,72,.12);
-  pointer-events:none;user-select:none;letter-spacing:-.05em;
-}
 .home-badge{
   display:inline-block;font-size:11px;letter-spacing:.34em;font-weight:700;color:#fda4af;
   border:1px solid rgba(244,63,94,.45);border-radius:999px;padding:6px 14px;margin-bottom:14px;
@@ -132,7 +127,7 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
   color:#fbbf24;border:1px solid rgba(251,191,36,.55);border-radius:8px;padding:3px 9px;
   text-shadow:none;background:rgba(120,53,15,.25);
 }
-.home-jp{font-size:clamp(13px,1.7vw,16px);letter-spacing:.28em;color:#fca5a5;margin:6px 0 0;}
+.home-sub{font-size:clamp(13px,1.7vw,16px);letter-spacing:.28em;color:#fca5a5;margin:6px 0 0;}
 .home-lede{
   position:relative;color:#cbd5e1;font-size:clamp(15px,2vw,18px);line-height:1.55;
   margin:16px 0 22px;max-width:44ch;
@@ -155,8 +150,7 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
     background:linear-gradient(180deg,rgba(7,5,14,.9) 0%,rgba(8,6,16,.95) 55%,rgba(8,6,16,.99) 100%);
   }
   .home-main{text-align:center;}
-  .home-kanji{display:none;}
-  .home-diff{justify-content:center;}
+    .home-diff{justify-content:center;}
   .home-lede{margin-left:auto;margin-right:auto;}
   .btn-home,.home-enter,.home-controls{margin-left:auto;margin-right:auto;}
   .home-controls{text-align:left;}

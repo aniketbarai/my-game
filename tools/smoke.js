@@ -1,0 +1,258 @@
+/* Smoke test — runs the real game.js + three.min.js in Node with a stubbed
+   DOM/WebGL. Verifies boot, home page, fight, combat, KO + blood, pause,
+   camera framing at several aspect ratios, and the rig build.
+   Run: node tools/smoke.js  (from the repo root) */
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+
+/* ---------------- DOM stubs ---------------- */
+function fakeCtx() {
+  const grad = { addColorStop() {} };
+  const target = {
+    createLinearGradient: () => grad, createRadialGradient: () => grad,
+    measureText: () => ({ width: 10 }),
+  };
+  return new Proxy(target, {
+    get(t, p) { if (p in t) return t[p]; return () => {}; },
+    set(t, p, v) { t[p] = v; return true; }
+  });
+}
+const elements = {};
+function fakeEl(id) {
+  if (!elements[id]) {
+    const el = {
+      id, textContent: '', innerHTML: '', dataset: {}, style: {}, _h: {},
+      width: 0, height: 0, getContext: () => fakeCtx(),
+      classList: {
+        _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); },
+        toggle(c, f) { (f === undefined ? !this._s.has(c) : f) ? this._s.add(c) : this._s.delete(c); },
+        contains(c) { return this._s.has(c); }
+      },
+      addEventListener(t, fn) { (this._h[t] = this._h[t] || []).push(fn); },
+      click() { (this._h.click || []).forEach(fn => fn({})); },
+      clientWidth: 1280, clientHeight: 720,
+    };
+    if (['paused', 'hud', 'help', 'gameover', 'webglError', 'announce', 'combo'].includes(id)) el.classList._s.add('hidden');
+    elements[id] = el;
+  }
+  return elements[id];
+}
+let rafCb = null;
+let now = 0;
+let timerQueue = [];
+global.window = global;
+global.document = {
+  getElementById: fakeEl,
+  querySelectorAll: () => [],
+  createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => fakeCtx(), addEventListener() {} }),
+};
+// blocked storage on purpose: this used to kill the render loop
+global.localStorage = {
+  getItem() { throw new Error('SecurityError: storage blocked'); },
+  setItem() { throw new Error('SecurityError: storage blocked'); }
+};
+global.performance = { now: () => 0 };
+global.requestAnimationFrame = cb => { rafCb = cb; };
+const handlers = {};
+global.addEventListener = (t, fn) => { (handlers[t] = handlers[t] || []).push(fn); };
+global.__key = (type, key) => (handlers[type] || []).forEach(fn => fn({ key, preventDefault() {}, repeat: false }));
+global.setTimeout = (fn, ms) => { timerQueue.push({ fn, at: now + (ms || 0) }); return timerQueue.length; };
+global.innerWidth = 1280; global.innerHeight = 720;
+global.devicePixelRatio = 1;
+
+/* ---------------- real THREE, fake renderer ---------------- */
+const THREE = require(path.join(ROOT, 'three.min.js'));
+THREE.WebGLRenderer = class {
+  constructor() { this.shadowMap = {}; }
+  setPixelRatio() {} setSize() {} render() { this.frames = (this.frames || 0) + 1; }
+};
+global.THREE = THREE;
+
+/* ---------------- load the game ---------------- */
+let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer };';
+eval(src);
+const T = global.__T;
+
+/* ---------------- helpers ---------------- */
+const frame = (n) => {
+  for (let i = 0; i < n; i++) {
+    now += 16;
+    for (;;) {
+      const idx = timerQueue.findIndex(x => x.at <= now);
+      if (idx < 0) break;
+      timerQueue.splice(idx, 1)[0].fn();
+    }
+    rafCb(now);
+  }
+};
+const box = new THREE.Box3(), pv = new THREE.Vector3();
+function onScreen(obj) {
+  box.setFromObject(obj); box.getCenter(pv); pv.project(T.camera);
+  return Math.abs(pv.x) <= 1 && Math.abs(pv.y) <= 1 && pv.z > -1 && pv.z < 1;
+}
+function screenFraction(obj) {
+  box.setFromObject(obj);
+  return (box.max.y - box.min.y) / (2 * Math.tan(THREE.MathUtils.degToRad(T.camera.fov / 2)) * T.camera.position.z);
+}
+const canvasEl = document.getElementById('game');
+const fails = [];
+const check = (label, ok, extra) => {
+  if (!ok) fails.push(label);
+  console.log((ok ? 'PASS' : 'FAIL') + '  ' + label + (extra !== undefined ? '  ' + extra : ''));
+};
+
+/* ---------------- 1. boot + home ---------------- */
+check('script boots with localStorage blocked', typeof T.startMatch === 'function');
+frame(3);
+check('render loop running before any click', (T.renderer.frames || 0) > 0, 'frames=' + (T.renderer.frames || 0));
+check('home screen visible at boot', !document.getElementById('menu').classList.contains('hidden'));
+check('HUD hidden at boot', document.getElementById('hud').classList.contains('hidden'));
+check('mode is menu at boot', T.Game.mode === 'menu', T.Game.mode);
+frame(60);
+check('home camera keeps fighters framed', onScreen(T.Game.player.rig.group) && onScreen(T.Game.enemy.rig.group),
+  'camZ=' + T.camera.position.z.toFixed(2));
+{
+  let allHome = true;
+  for (const [name, w, h] of [['phone portrait', 390, 844], ['phone landscape', 844, 390],
+                              ['tablet', 820, 1180], ['laptop', 1440, 810], ['ultrawide', 2560, 1080]]) {
+    canvasEl.clientWidth = w; canvasEl.clientHeight = h;
+    global.innerWidth = w; global.innerHeight = h;
+    T.resizeRenderer(); frame(30);
+    const ok = onScreen(T.Game.player.rig.group) && onScreen(T.Game.enemy.rig.group);
+    if (!ok) allHome = false;
+    console.log('      home ' + name.padEnd(16) + w + 'x' + h + '  both ' + (ok ? 'visible' : 'OFFSCREEN') +
+      '  height=' + (screenFraction(T.Game.player.rig.group) * 100).toFixed(0) + '%');
+  }
+  check('home page frames the fighters on every aspect ratio', allHome);
+  canvasEl.clientWidth = 1280; canvasEl.clientHeight = 720;
+  global.innerWidth = 1280; global.innerHeight = 720;
+  T.resizeRenderer(); frame(5);
+}
+
+/* ---------------- 2. world + figure build ---------------- */
+let meshCount = 0, tri = 0;
+T.scene.traverse(o => {
+  if (o.isMesh) {
+    meshCount++;
+    const g = o.geometry;
+    if (g && g.index) tri += g.index.count / 3;
+    else if (g && g.attributes && g.attributes.position) tri += g.attributes.position.count / 3;
+  }
+});
+check('japanese-style world built', meshCount > 150, 'meshes=' + meshCount + ' tris=' + Math.round(tri));
+const bodyBox = new THREE.Box3().setFromObject(T.Game.player.rig.group);
+const headBox = new THREE.Box3().setFromObject(T.Game.player.rig.head);
+const hgt = headBox.max.y - bodyBox.min.y;      // feet to top of head, sword excluded
+check('fighter is human size (1.6-1.9 m)', hgt > 1.6 && hgt < 1.9, 'body height=' + hgt.toFixed(2) + 'm');
+const named = ['shR', 'elR', 'shL', 'elL', 'torso', 'head', 'hips', 'legR', 'legL', 'kneeR', 'kneeL',
+               'swordTip', 'wound', 'skirt', 'sword', 'arc'];
+check('rig exposes every joint the animation drives', named.every(n => !!T.Game.player.rig[n]),
+  named.filter(n => !T.Game.player.rig[n]).join(',') || 'all present');
+
+/* ---------------- 3. start + fight ---------------- */
+global.__key('keydown', 'Enter');
+frame(3);
+check('Enter starts the duel from the home page', document.getElementById('menu').classList.contains('hidden'),
+  'mode=' + T.Game.mode);
+document.getElementById('btnFight').click();
+check('START hides home screen', document.getElementById('menu').classList.contains('hidden'));
+check('START shows HUD', !document.getElementById('hud').classList.contains('hidden'));
+frame(120);
+check('intro hands over to the fight', T.Game.mode === 'fight', T.Game.mode);
+frame(20);
+check('fighters stay framed during the fight',
+  onScreen(T.Game.player.rig.group) && onScreen(T.Game.enemy.rig.group),
+  'height=' + (screenFraction(T.Game.player.rig.group) * 100).toFixed(0) + '% of screen');
+
+/* combat */
+T.Game.ai.d.aggro = 0; T.Game.ai.d.react = 99; T.Game.ai.d.blockChance = 0;
+T.Game.player.state = 'idle'; T.Game.player.stateT = 0;
+T.Game.enemy.state = 'idle'; T.Game.enemy.stateT = 0; T.Game.enemy.attackCd = 9; T.Game.enemy.dashCd = 9;
+T.Game.player.x = T.Game.enemy.x - 0.9;
+const eHp0 = T.Game.enemy.hp;
+global.__key('keydown', 'j');
+let maxArc = 0, maxTwist = 0, minShoulder = 9, maxShoulder = -9;
+for (let i = 0; i < 34; i++) {
+  frame(1);
+  maxArc = Math.max(maxArc, T.Game.player.rig.arc.material.opacity);
+  maxTwist = Math.max(maxTwist, Math.abs(T.Game.player.rig.torso.rotation.y));
+  const sz = T.Game.player.rig.shR.rotation.z;
+  minShoulder = Math.min(minShoulder, sz); maxShoulder = Math.max(maxShoulder, sz);
+}
+check('attack damages the enemy', T.Game.enemy.hp < eHp0, eHp0.toFixed(0) + ' -> ' + T.Game.enemy.hp.toFixed(0));
+check('swing plays the blade arc + hip/torso drive',
+  maxArc > 0.05 && maxTwist > 0.3 && minShoulder < -1.2 && maxShoulder > 0.8,
+  'arc=' + maxArc.toFixed(2) + ' torsoY=' + maxTwist.toFixed(2) +
+  ' shoulder ' + minShoulder.toFixed(2) + ' (raised) -> ' + maxShoulder.toFixed(2) + ' (cut)');
+global.__key('keydown', 'k'); frame(20); global.__key('keyup', 'k');
+global.__key('keydown', 'l'); frame(30);
+global.__key('keydown', 'w'); frame(8);
+const peakY = T.Game.player.y;
+let landedAt = -1, landCrouch = 0;
+for (let i = 0; i < 90; i++) {
+  frame(1);
+  if (landedAt < 0 && T.Game.player.onGround) { landedAt = i; landCrouch = T.Game.player.landT; }
+}
+check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >= 0 && landCrouch > 0.1,
+  'peak=' + peakY.toFixed(2) + 'm landedAfter=' + landedAt + 'f landT=' + landCrouch.toFixed(2));
+
+/* ---------------- 4. KO + blood ---------------- */
+const roundBefore = T.Game.round, pWinsBefore = T.Game.pWins;
+T.Game.enemy.hp = 1; T.Game.enemy.blocking = false; T.Game.enemy.state = 'idle'; T.Game.enemy.stamina = 100;
+T.Game.enemy.takeHit(50, T.Game.player, false);
+check('lethal hit flags the KO', T.Game.enemy.dead && T.Game.enemy.state === 'ko');
+frame(30);
+check('KO fall animates', T.Game.enemy.koRot > 0.4, 'koRot=' + T.Game.enemy.koRot.toFixed(2));
+const blood = T.parts.filter(p => p.alive && p.blood).length;
+check('blood particles spawn on KO', blood > 40, 'particles=' + blood);
+frame(140);
+check('round advances and score updates', T.Game.round === roundBefore + 1 && T.Game.pWins === pWinsBefore + 1,
+  'round ' + roundBefore + '->' + T.Game.round + ', wins ' + pWinsBefore + '->' + T.Game.pWins);
+
+/* ---------------- 5. pause button ---------------- */
+T.Game.mode = 'fight'; T.Game.fighting = true;
+frame(5);
+const pauseBtn = document.getElementById('btnPause'), pausedOverlay = document.getElementById('paused');
+pauseBtn.click();
+const tPaused = T.Game.time;
+frame(10);
+check('pause freezes the fight', !pausedOverlay.classList.contains('hidden') && T.Game.time === tPaused,
+  'icon=' + JSON.stringify(pauseBtn.textContent));
+pauseBtn.click();
+frame(10);
+check('pause resumes', pausedOverlay.classList.contains('hidden') && T.Game.time !== tPaused,
+  'icon=' + JSON.stringify(pauseBtn.textContent));
+
+/* ---------------- 6. framing at every aspect ratio ---------------- */
+T.Game.player.x = -2.2; T.Game.enemy.x = 2.2;
+let allOn = true;
+for (const [name, w, h] of [['phone portrait', 390, 844], ['phone landscape', 844, 390], ['tablet', 820, 1180],
+                            ['laptop', 1440, 810], ['ultrawide', 2560, 1080], ['small', 320, 480]]) {
+  canvasEl.clientWidth = w; canvasEl.clientHeight = h;
+  global.innerWidth = w; global.innerHeight = h;
+  T.resizeRenderer(); frame(40);
+  const ok = onScreen(T.Game.player.rig.group) && onScreen(T.Game.enemy.rig.group);
+  if (!ok) allOn = false;
+  console.log('      ' + name.padEnd(16) + w + 'x' + h + '  camZ=' + T.camera.position.z.toFixed(1) +
+    '  height=' + (screenFraction(T.Game.player.rig.group) * 100).toFixed(0) + '%  ' + (ok ? 'both visible' : 'OFFSCREEN'));
+}
+check('both fighters visible at every aspect ratio', allOn);
+T.Game.player.x = -8.4; T.Game.enemy.x = 8.4;
+frame(60);
+check('both visible at maximum arena separation',
+  onScreen(T.Game.player.rig.group) && onScreen(T.Game.enemy.rig.group), 'camZ=' + T.camera.position.z.toFixed(1));
+
+/* ---------------- 7. no japanese text anywhere ---------------- */
+{
+  const cjk = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/;
+  const bad = [];
+  for (const f of ['index.html', 'game.js', 'style.css', 'README.md']) {
+    const txt = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    txt.split('\n').forEach((line, i) => { if (cjk.test(line)) bad.push(f + ':' + (i + 1)); });
+  }
+  check('no japanese characters in the shipped files', bad.length === 0, bad.join(' ') || 'clean');
+}
+
+console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');

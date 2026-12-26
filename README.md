@@ -34,24 +34,30 @@ Mobile: on-screen buttons appear automatically.
 
 ## Features
 
-- **Realistic samurai figure** — kabuto helmet with shikoro neck guard and gold maedate crest,
-  iron menpo face mask, laced *dō* cuirass (4 lames with cords), *sode* shoulder guards, *kote*
-  forearm strips, *kusazuri* skirt plates, pleated hakama, obi with knot, waraji sandals, a
-  wakizashi in the belt, and a properly curved katana (tsuba, habaki, wrapped tsuka, bright edge)
-- **Japanese environment** — Mt. Fuji with snow cap, five-storey pagoda, Himeji-style castle keep,
-  red torii gate, sakura trees dropping petals, bamboo grove, stone lanterns (tōrō) with warm light,
-  noren banners with 武, stone path, raked-gravel ground, layered hazy hills and a sunset sky
+- **Realistic human fighters** — 1.87 m tall, real human proportions with smooth lathed anatomy,
+  a modelled face (eyes, brow, nose, mouth, ears), topknot, hands with fingers and a full kimono,
+  sash and wide trousers. Cloth, skin and steel use physically-based materials with soft shadows
+- **Full-body sword animation** — a coil-and-cut motion driven from the hips and spine: the blade
+  is raised over the shoulder, the hips fire first, then the torso twists and the arms whip through
+  with a visible cutting arc. The other hand grips the hilt through real two-bone IK, so both hands
+  stay on the sword
+- **Physical feel** — acceleration lean, landing crouch with dust, knockback with friction, hakama
+  that swings with movement, head tracking the opponent, KO falls with rotation
 - **Blood system** — spray bursts on every clean hit, blood trail on the blade during swings,
-  persistent ground splatter & pools that stain the arena, growing wound decals on fighters,
-  blood drips when wounded, KO blood bursts, and a red screen vignette as your HP drops
+  persistent ground splatter that stains the arena, growing wound decals, drips when wounded,
+  KO blood bursts, and a red screen vignette as your HP drops
 - **Blood toggle** — 🩸 button (top right) turns gore on/off
+- **Cinematic camera** — eye-level 44° lens, auto-fits both fighters at any aspect ratio
+- **Japanese-style environment** — Mt. Fuji with a snow cap, five-storey pagoda, castle keep,
+  torii gate, cherry trees dropping petals, bamboo grove, stone lanterns with warm light,
+  cloth banners with a family crest, stone path, raked-gravel ground, hazy hills, sunset sky
 - Player vs AI with 3 difficulties (Easy / Normal / Hard)
-- Block, parry (staggers attacker), dash strike, stamina system, combos
-- Best-of-3 rounds, 60s timer, KO slow-mo, screen shake, hit-stop
+- Block, parry (staggers attacker), dash thrust, stamina system, combos
+- Best-of-3 rounds, 60 s timer, KO slow-mo, screen shake, hit-stop
 - Synthesized sound effects (WebAudio, no audio files)
-- Career wins/losses saved in `localStorage`
-- Responsive + touch controls for mobile; the camera auto-fits both fighters on any screen shape
-- Home screen with cinematic camera, `Enter` to start
+- Career wins/losses saved locally
+- Responsive layout + touch controls; camera auto-fits on any screen shape
+- Home screen with a cinematic camera; press Enter to start
 
 ## Deploy to Vercel (free)
 
@@ -77,7 +83,8 @@ vercel --prod # deploy to production
 ```
 index.html     — UI, HUD, menus
 style.css      — styling + blood vignette
-game.js        — 3D engine (Japanese world, samurai rig, AI, combat, blood, sound)
+game.js        — 3D engine (world, human rig, animation, AI, combat, blood, sound)
+tools/smoke.js — Node smoke test (runs the real game code headlessly)
 three.min.js   — Three.js r128 (vendored, MIT license)
 vercel.json    — Vercel config (headers + caching)
 ```

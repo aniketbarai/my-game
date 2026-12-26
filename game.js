@@ -37,9 +37,9 @@ if (webglOK) {
 function frameCamera() {
   // Keep both fighters visible at any aspect ratio (portrait phones pull back / widen FOV)
   const aspect = camera.aspect || 16 / 9;
-  camera.fov = aspect < 1 ? 68 : 50;
-  const halfW = 4.6; // meters of arena width to keep on screen
-  const dist = clamp(halfW / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect), 6.8, 21);
+  camera.fov = aspect < 1 ? 58 : 44;   // longer lens: flatter, less "gamey" perspective
+  const halfW = 4.4; // meters of arena width to keep on screen
+  const dist = clamp(halfW / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect), 5.9, 21);
   camera.userData.dist = dist;
   camera.updateProjectionMatrix();
 }
@@ -231,7 +231,7 @@ function stoneTexture() {
   return t;
 }
 
-function bannerTexture(glyph) {
+function bannerTexture() {
   const c = document.createElement('canvas'); c.width = 128; c.height = 256;
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 256);
@@ -242,9 +242,17 @@ function bannerTexture(glyph) {
   // vertical stitching
   g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1;
   for (let x = 0; x < 128; x += 6) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke(); }
+  // family crest (mon) instead of lettering: ring, diamond and three leaves
+  g.strokeStyle = '#f8e9d2'; g.lineWidth = 7;
+  g.beginPath(); g.arc(64, 110, 44, 0, Math.PI * 2); g.stroke();
   g.fillStyle = '#f8e9d2';
-  g.font = 'bold 86px serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(glyph || '武', 64, 120);
+  g.beginPath(); g.moveTo(64, 78); g.lineTo(90, 110); g.lineTo(64, 142); g.lineTo(38, 110); g.closePath(); g.fill();
+  g.globalAlpha = 0.9;
+  [0, 1, 2].forEach(i => {
+    const a = -Math.PI / 2 + i * (Math.PI * 2 / 3);
+    g.beginPath(); g.arc(64 + Math.cos(a) * 58, 110 + Math.sin(a) * 58, 9, 0, Math.PI * 2); g.fill();
+  });
+  g.globalAlpha = 1;
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
   return t;
@@ -459,7 +467,7 @@ function buildWorld() {
 
   /* ---- noren banner ---- */
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.4),
-    new THREE.MeshStandardMaterial({ map: bannerTexture('武'), side: THREE.DoubleSide, roughness: 0.92 }));
+    new THREE.MeshStandardMaterial({ map: bannerTexture(), side: THREE.DoubleSide, roughness: 0.92 }));
   banner.position.set(-12.5, 2.9, -19); banner.rotation.y = 0.5; scene.add(banner);
   const banner2 = banner.clone(); banner2.position.set(13, 2.7, -20); banner2.rotation.y = -0.55; scene.add(banner2);
 
@@ -579,226 +587,231 @@ function updatePetals(t, dt) {
 
 /* ================= Fighter 3D rig ================= */
 /* ================= 3D samurai rig ================= */
+/* ================= realistic human swordsman rig =================
+   Real-world proportions (~1.78 m), smooth lathed anatomy, kimono/hakama cloth,
+   two-bone limb chains for the animation, and a fully built katana.
+   Fighter faces +x; body width runs along z. */
 function buildFighter(colors) {
   const group = new THREE.Group();          // world position + facing
-  group.scale.setScalar(1.3);               // keep the fighters clearly readable
+  group.scale.setScalar(1.0);               // true human scale in metres
   const fall = new THREE.Group();           // KO fall rotation
   group.add(fall); scene.add(group);
 
-  // Team ring under the fighter (instantly readable, subtle)
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.52, 40),
-    new THREE.MeshBasicMaterial({ color: colors.ring || colors.main, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }));
-  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; group.add(ring);
+  // subtle floor marker so the fighter reads instantly against the dirt
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.46, 40),
+    new THREE.MeshBasicMaterial({ color: colors.ring || 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.015; group.add(ring);
 
-  const rig = { group, fall, ring };
+  const rig = { group, fall, ring, ikGrip: new THREE.Vector3() };
 
-  /* ---------- materials ---------- */
-  const skin = new THREE.MeshStandardMaterial({ color: colors.skin, roughness: 0.62, metalness: 0.02 });
-  const clothMat = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.cloth), 2), roughness: 0.96 });
-  const hakamaMat = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.hakama || colors.cloth), 3), roughness: 0.97 });
-  const lacquer = new THREE.MeshStandardMaterial({ color: colors.main, roughness: 0.34, metalness: 0.4 });
-  const trim = new THREE.MeshStandardMaterial({ color: colors.trim || 0xc9a227, roughness: 0.3, metalness: 0.92 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0xcdd6e0, roughness: 0.16, metalness: 1.0 });
-  const iron = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5, metalness: 0.85 });
-  const cordMat = new THREE.MeshStandardMaterial({ color: colors.trim || 0xc9a227, roughness: 0.8 });
+  /* ---------------- materials ---------------- */
+  const skin = new THREE.MeshStandardMaterial({ color: colors.skin, roughness: 0.62, metalness: 0.0 });
+  const skinShadow = new THREE.MeshStandardMaterial({ color: colors.skin, roughness: 0.7, metalness: 0.0 });
+  skinShadow.color.multiplyScalar(0.86);
+  const hair = new THREE.MeshStandardMaterial({ color: colors.hair || 0x14100e, roughness: 0.78 });
+  const kimono = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.kimono), 2), roughness: 0.95 });
+  const hakama = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.hakama || colors.kimono), 3), roughness: 0.96 });
+  const obi = new THREE.MeshStandardMaterial({ map: weaveTexture(cssHex(colors.obi || 0xb08d3f), 2), roughness: 0.9 });
+  const leather = new THREE.MeshStandardMaterial({ color: 0x2a1d15, roughness: 0.8 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xd3dbe4, roughness: 0.14, metalness: 1.0 });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.45, metalness: 0.85 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xd7a93a, roughness: 0.3, metalness: 0.9 });
+  const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf6f1ea, roughness: 0.35 });
+  const eyeDark = new THREE.MeshStandardMaterial({ color: 0x241a14, roughness: 0.25 });
 
   const mk = (geo, m) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = true; return mesh; };
+  const at = (parent, geo, m, x, y, z) => { const mesh = mk(geo, m); mesh.position.set(x, y, z); parent.add(mesh); return mesh; };
+  const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg || 22);
 
-  /* ---------- hips / hakama / obi ---------- */
-  const hips = new THREE.Group(); hips.position.y = 0.92; fall.add(hips); rig.hips = hips;
+  /* ---------------- pelvis + hakama ---------------- */
+  const hips = new THREE.Group(); hips.position.y = 0.95; fall.add(hips); rig.hips = hips;
 
-  const skirt = mk(new THREE.CylinderGeometry(0.185, 0.3, 0.42, 16, 1, true), hakamaMat);
-  skirt.position.y = -0.09; hips.add(skirt);
-  // hakama pleats
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const pleat = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.4, 0.012), hakamaMat);
-    pleat.position.set(Math.cos(a) * 0.243, -0.09, Math.sin(a) * 0.243);
-    pleat.rotation.y = -a; hips.add(pleat);
-  }
-  // obi (sash) + knot
-  const obi = mk(new THREE.CylinderGeometry(0.195, 0.2, 0.12, 18), clothMat);
-  obi.position.y = 0.13; hips.add(obi);
-  const obiKnot = mk(new THREE.BoxGeometry(0.17, 0.13, 0.07), clothMat);
-  obiKnot.position.set(-0.17, 0.13, 0); obiKnot.rotation.z = 0.2; hips.add(obiKnot);
-  // kusazuri (armoured skirt plates)
-  for (let i = 0; i < 7; i++) {
-    const a = -1.1 + i * 0.36;
-    const plate = mk(new THREE.BoxGeometry(0.15, 0.27, 0.028), lacquer);
-    plate.position.set(Math.sin(a) * 0.205, 0.0, Math.cos(a) * 0.205);
-    plate.rotation.y = a; hips.add(plate);
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.014, 0.032), trim);
-    edge.position.copy(plate.position); edge.position.y -= 0.125; edge.rotation.y = a; hips.add(edge);
+  const pelvis = mk(lathe([[0.145, -0.14], [0.163, -0.05], [0.168, 0.04], [0.152, 0.11]], 24), hakama);
+  pelvis.scale.set(0.68, 1, 1.06); hips.add(pelvis);
+
+  // hakama skirt (hangs from the waist, swings with the hips)
+  const skirt = new THREE.Group(); hips.add(skirt); rig.skirt = skirt;
+  const skirtMesh = mk(lathe([[0.185, 0.04], [0.215, -0.1], [0.25, -0.26], [0.275, -0.4]], 26), hakama);
+  skirtMesh.scale.set(0.78, 1, 1.06); skirt.add(skirtMesh);
+  // pleats
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2;
+    const pleat = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.42, 0.012), hakama);
+    pleat.position.set(Math.cos(a) * 0.235, -0.2, Math.sin(a) * 0.235);
+    pleat.rotation.y = -a; skirt.add(pleat);
   }
 
-  /* ---------- torso / do (cuirass) ---------- */
-  const torso = new THREE.Group(); torso.position.y = 0.16; hips.add(torso); rig.torso = torso;
+  // obi (sash) with knot at the back
+  const sash = mk(lathe([[0.17, 0.0], [0.178, 0.05], [0.172, 0.11]], 24), obi);
+  sash.scale.set(0.72, 1, 1.04); sash.position.y = 0.14; hips.add(sash);
+  const knot = mk(new THREE.BoxGeometry(0.1, 0.12, 0.15), obi);
+  knot.position.set(-0.15, 0.16, 0); knot.rotation.x = 0.2; hips.add(knot);
 
-  const robe = mk(new THREE.CylinderGeometry(0.2, 0.205, 0.52, 16), clothMat);
-  robe.position.y = 0.25; torso.add(robe);
+  /* ---------------- torso ---------------- */
+  const torso = new THREE.Group(); torso.position.y = 0.1; hips.add(torso); rig.torso = torso;
 
-  // lames of the do
-  for (let i = 0; i < 4; i++) {
-    const rTop = 0.212 - i * 0.004, rBot = 0.218 - i * 0.004;
-    const lame = mk(new THREE.CylinderGeometry(rTop, rBot, 0.1, 18, 1, true), lacquer);
-    lame.position.y = 0.1 + i * 0.105; torso.add(lame);
-    const lace = new THREE.Mesh(new THREE.TorusGeometry(0.213 - i * 0.004, 0.0075, 6, 24), trim);
-    lace.rotation.x = Math.PI / 2; lace.position.y = 0.152 + i * 0.105; torso.add(lace);
-  }
-  // chest cords
-  [-0.07, 0.07].forEach(z => {
-    const cord = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.42, 0.012), cordMat);
-    cord.position.set(0.19, 0.3, z); torso.add(cord);
+  const chest = mk(lathe([[0.155, 0], [0.172, 0.1], [0.185, 0.2], [0.19, 0.3], [0.178, 0.38], [0.155, 0.44]], 26), kimono);
+  chest.scale.set(0.7, 1, 1.12); torso.add(chest);
+
+  // crossed kimono collar (V neck)
+  [-1, 1].forEach(s => {
+    const lapel = mk(new THREE.BoxGeometry(0.03, 0.3, 0.055), kimono);
+    lapel.position.set(0.098, 0.3, s * 0.045);
+    lapel.rotation.x = s * 0.34;
+    torso.add(lapel);
   });
-  // shoulder straps (watagami)
-  [-0.11, 0.11].forEach(z => {
-    const strap = mk(new THREE.BoxGeometry(0.14, 0.05, 0.07), lacquer);
-    strap.position.set(0.02, 0.5, z); torso.add(strap);
-  });
+  const collarBand = mk(new THREE.CylinderGeometry(0.075, 0.08, 0.05, 18, 1, true), obi);
+  collarBand.position.y = 0.45; collarBand.scale.set(0.8, 1, 1.1); torso.add(collarBand);
 
-  /* ---------- head: kabuto, menpo, face ---------- */
-  const head = new THREE.Group(); head.position.y = 0.62; torso.add(head); rig.head = head;
+  /* ---------------- head ---------------- */
+  const head = new THREE.Group(); head.position.y = 0.52; torso.add(head); rig.head = head;
 
-  const neck = mk(new THREE.CylinderGeometry(0.052, 0.058, 0.1, 10), skin);
+  const neck = mk(new THREE.CylinderGeometry(0.05, 0.058, 0.11, 14), skin);
   neck.position.y = -0.05; head.add(neck);
 
-  const face = mk(new THREE.SphereGeometry(0.1, 18, 14), skin);
-  face.scale.set(0.94, 1.06, 0.92); face.position.y = 0.07; head.add(face);
+  const skull = mk(new THREE.SphereGeometry(0.099, 22, 18), skin);
+  skull.scale.set(0.95, 1.06, 0.9); skull.position.set(0.005, 0.085, 0); head.add(skull);
+  const jaw = mk(new THREE.SphereGeometry(0.074, 18, 14), skin);
+  jaw.scale.set(0.96, 0.82, 0.86); jaw.position.set(0.022, 0.03, 0); head.add(jaw);
+  const chin = mk(new THREE.SphereGeometry(0.032, 12, 10), skin);
+  chin.position.set(0.066, 0.006, 0); head.add(chin);
 
-  // menpo (face mask) covering nose and jaw
-  const menpo = mk(new THREE.BoxGeometry(0.062, 0.09, 0.152), iron);
-  menpo.position.set(0.072, 0.03, 0); head.add(menpo);
-  const mustache = mk(new THREE.BoxGeometry(0.02, 0.022, 0.1), mat(0x1a1a1a, 1));
-  mustache.position.set(0.093, 0.052, 0); head.add(mustache);
-  // eye slits + eyes
-  [-0.042, 0.042].forEach(z => {
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.014, 0.028), mat(0x120f10, 0.9));
-    eye.position.set(0.097, 0.082, z); head.add(eye);
+  // face
+  const brow = at(head, new THREE.BoxGeometry(0.022, 0.02, 0.115), skinShadow, 0.083, 0.108, 0);
+  brow.rotation.z = -0.1;
+  const nose = mk(new THREE.ConeGeometry(0.021, 0.055, 8), skin);
+  nose.rotation.z = -Math.PI / 2; nose.position.set(0.09, 0.07, 0); head.add(nose);
+  const lips = at(head, new THREE.BoxGeometry(0.016, 0.014, 0.052), skinShadow, 0.093, 0.024, 0);
+  [-0.037, 0.037].forEach(z => {
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 12, 10), eyeWhite);
+    white.scale.set(0.85, 1, 1); white.position.set(0.079, 0.086, z); head.add(white);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 10, 8), eyeDark);
+    iris.position.set(0.09, 0.086, z); head.add(iris);
+    // eyebrow
+    const eb = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.012, 0.045), hair);
+    eb.position.set(0.088, 0.107, z); eb.rotation.x = z > 0 ? 0.12 : -0.12; head.add(eb);
+  });
+  [-1, 1].forEach(s => {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), skin);
+    ear.scale.set(0.45, 1, 0.72); ear.position.set(-0.005, 0.075, s * 0.093); head.add(ear);
   });
 
-  // kabuto helmet bowl
-  const kabuto = mk(new THREE.SphereGeometry(0.118, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), iron);
-  kabuto.position.y = 0.115; head.add(kabuto);
-  // helmet brim (mabizashi)
-  const brim = mk(new THREE.CylinderGeometry(0.126, 0.14, 0.022, 22, 1, true), iron);
-  brim.position.y = 0.1; head.add(brim);
-  // shikoro (neck guard) — three stacked lames
-  for (let i = 0; i < 3; i++) {
-    const sh = mk(new THREE.CylinderGeometry(0.118 + i * 0.014, 0.132 + i * 0.016, 0.042, 20, 1, true), lacquer);
-    sh.position.y = 0.052 - i * 0.044; head.add(sh);
-  }
-  // maedate crest (gold kuwagata horns)
-  [-0.3, 0.3].forEach(tilt => {
-    const horn = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.17, 0.032), trim);
-    horn.position.set(0.02, 0.208, 0); horn.rotation.z = tilt; head.add(horn);
-  });
-  const crestBase = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), trim);
-  crestBase.position.y = 0.228; head.add(crestBase);
+  // hair: cap + chonmage topknot
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.103, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hair);
+  hairCap.scale.set(0.97, 1.04, 0.93); hairCap.position.set(0.002, 0.086, 0); head.add(hairCap);
+  const topknot = mk(new THREE.CylinderGeometry(0.018, 0.024, 0.07, 10), hair);
+  topknot.position.set(-0.03, 0.185, 0); topknot.rotation.z = 0.5; head.add(topknot);
+  const topknotEnd = mk(new THREE.SphereGeometry(0.022, 10, 8), hair);
+  topknotEnd.position.set(-0.055, 0.2, 0); head.add(topknotEnd);
+  const headband = new THREE.Mesh(new THREE.TorusGeometry(0.099, 0.0085, 8, 24), obi);
+  headband.rotation.x = Math.PI / 2;
+  headband.position.set(0.004, 0.128, 0); headband.scale.set(1, 0.9, 1); head.add(headband);
 
-  /* ---------- arms ---------- */
+  /* ---------------- arms ---------------- */
   function arm(side) {
-    const sh = new THREE.Group(); sh.position.set(0, 0.46, side * 0.19); torso.add(sh);
-    // sode (shoulder guard slats)
-    for (let i = 0; i < 3; i++) {
-      const slat = mk(new THREE.BoxGeometry(0.15, 0.072, 0.2 - i * 0.022), lacquer);
-      slat.position.set(0.015, -0.02 - i * 0.068, side * 0.035);
-      sh.add(slat);
-    }
-    const upper = mk(new THREE.CylinderGeometry(0.052, 0.045, 0.26, 10), clothMat);
+    const sh = new THREE.Group(); sh.position.set(0, 0.4, side * 0.185); torso.add(sh);
+    const deltoid = mk(new THREE.SphereGeometry(0.062, 14, 12), kimono);
+    deltoid.scale.set(0.95, 0.9, 1); sh.add(deltoid);
+    // kimono sleeve (wide, hangs from the shoulder)
+    const sleeve = mk(lathe([[0.062, 0], [0.075, -0.1], [0.082, -0.22], [0.07, -0.3]], 16), kimono);
+    sleeve.scale.set(0.9, 1, 1); sh.add(sleeve);
+    const upper = mk(new THREE.CylinderGeometry(0.047, 0.041, 0.28, 12), skin);
     upper.position.y = -0.15; sh.add(upper);
 
-    const el = new THREE.Group(); el.position.y = -0.28; sh.add(el);
-    const elbow = mk(new THREE.SphereGeometry(0.046, 10, 8), clothMat); el.add(elbow);
-    const fore = mk(new THREE.CylinderGeometry(0.045, 0.037, 0.24, 10), skin);
-    fore.position.y = -0.13; el.add(fore);
-    // kote (forearm armour strips)
-    for (let i = 0; i < 3; i++) {
-      const strip = mk(new THREE.BoxGeometry(0.078, 0.036, 0.088), iron);
-      strip.position.set(0.012, -0.05 - i * 0.056, 0); el.add(strip);
-    }
-    const hand = new THREE.Group(); hand.position.y = -0.27; el.add(hand);
-    const palm = mk(new THREE.BoxGeometry(0.075, 0.062, 0.075), skin); hand.add(palm);
+    const el = new THREE.Group(); el.position.y = -0.3; sh.add(el);
+    const elbow = mk(new THREE.SphereGeometry(0.042, 12, 10), skin); el.add(elbow);
+    const fore = mk(lathe([[0.045, 0.02], [0.049, -0.06], [0.036, -0.2], [0.031, -0.26]], 14), skin);
+    el.add(fore);
+
+    const hand = new THREE.Group(); hand.position.y = -0.275; el.add(hand);
+    const palm = mk(new THREE.BoxGeometry(0.085, 0.075, 0.028), skin); hand.add(palm);
+    // four fingers + thumb
     for (let i = 0; i < 4; i++) {
-      const finger = mk(new THREE.BoxGeometry(0.055, 0.018, 0.016), skin);
-      finger.position.set(0.022, -0.028, -0.026 + i * 0.017); hand.add(finger);
+      const len = 0.052 - Math.abs(i - 1.2) * 0.006;
+      const f1 = mk(new THREE.BoxGeometry(0.028, len, 0.017), skin);
+      f1.position.set(0.006, -0.036 - len / 2, -0.028 + i * 0.019); hand.add(f1);
     }
-    const thumb = mk(new THREE.BoxGeometry(0.045, 0.02, 0.02), skin);
-    thumb.position.set(0.005, 0.012, -0.046); thumb.rotation.z = 0.55; hand.add(thumb);
+    const thumb = mk(new THREE.BoxGeometry(0.04, 0.022, 0.02), skin);
+    thumb.position.set(0.03, -0.012, -0.038); thumb.rotation.z = 0.4; hand.add(thumb);
     return { sh, el, hand };
   }
   const armR = arm(1), armL = arm(-1);
   rig.shR = armR.sh; rig.elR = armR.el; rig.handR = armR.hand;
   rig.shL = armL.sh; rig.elL = armL.el; rig.handL = armL.hand;
 
-  /* ---------- katana ---------- */
+  /* ---------------- katana ---------------- */
   const sword = new THREE.Group(); armR.hand.add(sword); rig.sword = sword;
-  const tsuka = mk(new THREE.CylinderGeometry(0.0175, 0.0175, 0.25, 10), mat(0x14161a, 0.92));
-  tsuka.rotation.z = Math.PI / 2; tsuka.position.x = -0.005; sword.add(tsuka);
-  // ito wrap diamonds
+  const tsuka = mk(new THREE.CylinderGeometry(0.016, 0.017, 0.24, 12), mat(0x14161a, 0.9));
+  tsuka.rotation.z = Math.PI / 2; tsuka.position.x = -0.01; sword.add(tsuka);
   for (let i = 0; i < 6; i++) {
-    const wrap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.028, 0.028), cordMat);
-    wrap.position.set(-0.095 + i * 0.037, 0, 0); wrap.rotation.x = Math.PI / 4; sword.add(wrap);
+    const wrap = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.026, 0.026), obi);
+    wrap.position.set(-0.09 + i * 0.036, 0, 0); wrap.rotation.x = Math.PI / 4; sword.add(wrap);
   }
-  const kashira = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.022, 10), trim);
-  kashira.rotation.z = Math.PI / 2; kashira.position.x = -0.135; sword.add(kashira);
-  const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.013, 18), iron);
-  tsuba.rotation.z = Math.PI / 2; tsuba.position.x = 0.132; sword.add(tsuba);
-  const habaki = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.032, 0.022), trim);
-  habaki.position.x = 0.155; sword.add(habaki);
+  const kashira = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 12), iron);
+  kashira.rotation.z = Math.PI / 2; kashira.position.x = -0.128; sword.add(kashira);
+  const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.011, 20), iron);
+  tsuba.rotation.z = Math.PI / 2; tsuba.position.x = 0.125; sword.add(tsuba);
+  const habaki = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.03, 0.02), gold);
+  habaki.position.x = 0.145; sword.add(habaki);
 
-  // curved blade built from a chain of groups
+  // curved blade: chain of pivots gives the sori
   let bladePivot = sword;
   for (let i = 0; i < 7; i++) {
     const seg = new THREE.Group();
-    seg.position.x = i === 0 ? 0.168 : 0.093;
-    seg.rotation.z = 0.028;                       // gentle sori (curve)
+    seg.position.x = i === 0 ? 0.155 : 0.088;
+    seg.rotation.z = 0.026;
     bladePivot.add(seg);
-    const len = 0.095, w = 0.03 - i * 0.0016;
-    const plate = mk(new THREE.BoxGeometry(len, 0.011, w), steel);
-    plate.position.x = len / 2; seg.add(plate);
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(len, 0.006, 0.004), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, metalness: 1, emissive: 0x9ad7ff, emissiveIntensity: 0.25 }));
-    edge.position.set(len / 2, 0.008, w / 2 - 0.002); seg.add(edge);
+    const len = 0.09, w = 0.028 - i * 0.0015;
+    seg.add(at(seg, new THREE.BoxGeometry(len, 0.01, w), steel, len / 2, 0, 0));
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(len, 0.005, 0.0035),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.04, metalness: 1, emissive: 0xb8e4ff, emissiveIntensity: 0.22 }));
+    edge.position.set(len / 2, 0.007, w / 2 - 0.002); seg.add(edge);
     bladePivot = seg;
   }
-  const kissaki = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.09, 4), steel);
-  kissaki.rotation.z = -Math.PI / 2; kissaki.position.x = 0.055; bladePivot.add(kissaki);
-  const tip = new THREE.Object3D(); tip.position.x = 0.09; bladePivot.add(tip); rig.swordTip = tip;
-  armR.hand.rotation.z = -0.35;
+  const kissaki = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.085, 4), steel);
+  kissaki.rotation.z = -Math.PI / 2; kissaki.position.x = 0.05; bladePivot.add(kissaki);
+  const tip = new THREE.Object3D(); tip.position.x = 0.085; bladePivot.add(tip); rig.swordTip = tip;
+  armR.hand.rotation.z = -0.3;
 
-  // wakizashi tucked in the obi
-  const wak = new THREE.Group(); wak.position.set(-0.02, 0.14, 0.2); wak.rotation.z = 0.35; hips.add(wak);
-  const saya = mk(new THREE.BoxGeometry(0.3, 0.028, 0.05), mat(0x101216, 0.6));
-  saya.position.x = 0.1; wak.add(saya);
-  const wakTsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.01, 12), trim);
-  wakTsuba.rotation.z = Math.PI / 2; wakTsuba.position.x = -0.06; wak.add(wakTsuba);
+  // saya (scabbard) worn in the obi
+  const saya = mk(new THREE.BoxGeometry(0.62, 0.032, 0.045), mat(0x131417, 0.55));
+  saya.position.set(-0.26, 0.1, 0.02); saya.rotation.z = -0.28; hips.add(saya);
+  const koiguchi = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 12), gold);
+  koiguchi.rotation.z = Math.PI / 2; koiguchi.position.set(0.05, 0.19, 0.02); hips.add(koiguchi);
 
-  /* ---------- legs ---------- */
+  /* ---------------- legs ---------------- */
   function leg(side) {
-    const hip = new THREE.Group(); hip.position.set(0, -0.02, side * 0.095); hips.add(hip);
-    const thigh = mk(new THREE.CylinderGeometry(0.078, 0.062, 0.42, 12), hakamaMat);
-    thigh.position.y = -0.21; hip.add(thigh);
+    const hip = new THREE.Group(); hip.position.set(0, -0.07, side * 0.095); hips.add(hip);
+    const thigh = mk(lathe([[0.075, 0.02], [0.088, -0.1], [0.08, -0.26], [0.066, -0.42]], 16), hakama);
+    hip.add(thigh);
 
-    const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
-    const kneeCap = mk(new THREE.SphereGeometry(0.055, 10, 8), hakamaMat); knee.add(kneeCap);
-    const shin = mk(new THREE.CylinderGeometry(0.056, 0.044, 0.4, 12), hakamaMat);
-    shin.position.y = -0.21; knee.add(shin);
-    // suneate (shin guard)
-    const guard = mk(new THREE.BoxGeometry(0.078, 0.29, 0.072), iron);
-    guard.position.set(0.028, -0.21, 0); knee.add(guard);
-    // waraji sandal + foot
-    const foot = mk(new THREE.BoxGeometry(0.205, 0.05, 0.088), mat(0x2b2118, 1));
-    foot.position.set(0.05, -0.43, 0); knee.add(foot);
-    const ties = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.09), cordMat);
-    ties.position.set(0.08, -0.415, 0); knee.add(ties);
+    const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee);
+    const kneeCap = mk(new THREE.SphereGeometry(0.058, 12, 10), hakama); knee.add(kneeCap);
+    const shin = mk(lathe([[0.062, -0.02], [0.07, -0.12], [0.05, -0.3], [0.038, -0.4]], 16), hakama);
+    knee.add(shin);
+    // tabi + waraji sandal
+    const foot = mk(new THREE.BoxGeometry(0.2, 0.055, 0.085), leather);
+    foot.position.set(0.05, -0.415, 0); knee.add(foot);
+    const toe = mk(new THREE.BoxGeometry(0.06, 0.04, 0.078), leather);
+    toe.position.set(0.165, -0.42, 0); knee.add(toe);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.088), obi);
+    strap.position.set(0.1, -0.392, 0); knee.add(strap);
     return { hip, knee };
   }
   const legR = leg(1), legL = leg(-1);
   rig.legR = legR.hip; rig.kneeR = legR.knee; rig.legL = legL.hip; rig.kneeL = legL.knee;
 
-  /* ---------- wound decal (grows with damage) ---------- */
-  const wound = new THREE.Mesh(new THREE.CircleGeometry(0.1, 14),
-    new THREE.MeshBasicMaterial({ color: 0x6d0a0a, transparent: true, opacity: 0.92, depthWrite: false }));
-  wound.position.set(0.215, 0.3, 0); wound.rotation.y = Math.PI / 2; wound.scale.setScalar(0.001);
+  /* ---------------- blade arc (whoosh) ---------------- */
+  const arc = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.92, 30, 1, -0.85, 1.7),
+    new THREE.MeshBasicMaterial({ color: 0xdbeeff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending }));
+  arc.position.set(0.06, 1.2, 0);
+  fall.add(arc); rig.arc = arc;
+
+  /* ---------------- wound decal ---------------- */
+  const wound = new THREE.Mesh(new THREE.CircleGeometry(0.09, 16),
+    new THREE.MeshBasicMaterial({ color: 0x6d0a0a, transparent: true, opacity: 0.9, depthWrite: false }));
+  wound.position.set(0.135, 0.3, 0); wound.rotation.y = Math.PI / 2; wound.scale.setScalar(0.001);
   torso.add(wound); rig.wound = wound;
 
   return rig;
@@ -815,7 +828,7 @@ class Fighter {
     this.blockStart = -9; this.blocking = false;
     this.koRot = 0; this.dead = false;
     this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0;
-    this.dripT = 0;
+    this.dripT = 0; this.landT = 0;
     this.rig = webglOK ? buildFighter(colors) : null;
     this.syncRig();
   }
@@ -828,7 +841,7 @@ class Fighter {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
     this.hp = this.maxHp; this.stamina = 100; this.state = 'idle'; this.stateT = 0;
     this.hasHit = false; this.blocking = false; this.koRot = 0; this.dead = false;
-    this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0;
+    this.combo = 0; this.comboT = 0; this.attackCd = 0; this.dashCd = 0; this.landT = 0;
     if (this.rig) { this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
     this.syncRig();
   }
@@ -893,6 +906,7 @@ class Fighter {
   }
   update(dt, opp) {
     this.stateT += dt;
+    this.landT = Math.max(0, this.landT - dt);
     this.attackCd = Math.max(0, this.attackCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
     this.comboT -= dt; if (this.comboT <= 0) this.combo = 0;
     const regen = this.blocking ? 6 : (this.state === 'attack' || this.state === 'dash' ? 4 : 20);
@@ -934,7 +948,13 @@ class Fighter {
     // Gravity / jump
     if (!this.onGround || this.y > 0) {
       this.vy -= 20 * dt; this.y += this.vy * dt;
-      if (this.y <= 0) { this.y = 0; this.vy = 0; this.onGround = true; if (this.state === 'jump') this.state = 'idle'; }
+      if (this.y <= 0) {
+        this.y = 0; this.vy = 0; this.onGround = true; this.landT = 0.22;
+        // dust kicked up on touchdown
+        for (let i = 0; i < 10; i++) {
+          spawnP(this.x + rand(-0.18, 0.18), 0.03, rand(-0.16, 0.16),
+            rand(-0.9, 0.9), rand(0.15, 0.8), rand(-0.5, 0.5), 0.45, 0.42, 0.36, 0.28, false);
+        } if (this.state === 'jump') this.state = 'idle'; }
     }
     this.x += this.vx * dt;
     this.x = clamp(this.x, -8.5, 8.5);
@@ -1005,10 +1025,10 @@ const Game = {
 };
 if (webglOK) {
   buildWorld(); initParticles(); initPetals();
-  Game.player = new Fighter(-2.2, 1, { main: 0x1d2740, trim: 0xc9a227, cloth: 0x2a3a5c,
-  hakama: 0x1b2233, skin: 0xe3b490, ring: 0x22d3ee }, 'YOU');
-  Game.enemy = new Fighter(2.2, -1, { main: 0x3b1319, trim: 0xd8a13a, cloth: 0x6d1a24,
-  hakama: 0x2a1014, skin: 0xd6a077, ring: 0xf43f5e }, 'RONIN');
+  Game.player = new Fighter(-2.2, 1, { skin: 0xe8b48c, kimono: 0x233149, hakama: 0x1a2233,
+  obi: 0xb08d3f, hair: 0x14100e, ring: 0x22d3ee }, 'YOU');
+  Game.enemy = new Fighter(2.2, -1, { skin: 0xd9a273, kimono: 0x5a1219, hakama: 0x2b1216,
+  obi: 0x8f7a4a, hair: 0x100c0a, ring: 0xf43f5e }, 'RONIN');
   Game.ai = new AI(Game.enemy, 'normal');
   resizeRenderer();
 }
@@ -1150,52 +1170,228 @@ function showStats() {
 try { showStats(); } catch (e) { console.warn('stats unavailable', e); }
 
 /* ================= Pose / animation ================= */
+/* ================= full-body animation =================
+   Rotations: z swings a limb in the cut plane (+ = forward), x swings it
+   sideways, y twists. Values are eased between key poses each frame so the
+   motion carries weight instead of snapping. */
+/* ================= full-body animation =================
+   Rotations: z swings a limb in the cut plane (+ = forward), x swings it
+   sideways, y twists. Values are eased between key poses each frame so the
+   motion carries weight instead of snapping. */
+/* ================= full-body animation =================
+   Rotations: z swings a limb in the cut plane (+ = forward), x swings it
+   sideways, y twists. Values are eased between key poses each frame so the
+   motion carries weight instead of snapping. */
+/* ================= full-body animation =================
+   Rotations: z swings a limb in the cut plane (+ = forward), x swings it
+   sideways, y twists. Values are eased between key poses each frame so the
+   motion carries weight instead of snapping. */
 function poseFighter(f, t, dt) {
   if (!f.rig) return;
-  const r = f.rig, k = Math.min(1, dt * 14);
-  const breathe = Math.sin(t * 0.0022 + f.x) * 0.03;
-  // Defaults (idle guard)
-  let shR = 1.1, elR = 0.55, shL = 0.65, elL = 0.85, torsoY = 0, torsoZ = 0,
-      legR = 0.06, legL = -0.06, kneeR = -0.08, kneeL = -0.08, hipsY = 0.92, headY = 0, fallZ = 0;
+  const r = f.rig;
+  const k = Math.min(1, dt * 16);
+  const opp = (f === Game.player) ? Game.enemy : Game.player;
+  const breathe = Math.sin(t * 0.0021 + f.x * 2.3);
+  const idleSway = Math.sin(t * 0.0013 + f.x);
 
+  /* ---------- neutral two-handed guard ---------- */
+  let hipY = 0.95, hipTwist = 0,
+      torX = 0.03, torY = 0, torZ = 0, headY = 0, headX = 0,
+      shRx = 0.06, shRz = 1.02, elRz = 0.55,
+      shLx = 0.02, shLz = 0.66, elLz = 0.95,
+      legRz = 0.1, legLz = -0.08, kneeRz = -0.16, kneeLz = -0.12,
+      legRx = 0.05, legLx = -0.05,
+      fallZ = 0, arc = 0, arcRot = 1.1, swordSpin = 0, skirtX = 0;
+
+  const easeOut = q => 1 - Math.pow(1 - q, 3);
+  const easeIn = q => q * q * q;
+  const seg = (v, a, b) => clamp((v - a) / (b - a), 0, 1);
+
+  /* ---------- states ---------- */
   if (f.state === 'walk') {
-    const s = Math.sin(f.walkT);
-    legR = s * 0.55; legL = -s * 0.55;
-    kneeR = -Math.max(0, -s) * 0.7; kneeL = -Math.max(0, s) * 0.7;
-    hipsY = 0.92 + Math.abs(Math.cos(f.walkT)) * 0.025;
-    shL = 0.65 + s * 0.25;
+    const s = Math.sin(f.walkT), c = Math.cos(f.walkT);
+    const speedK = clamp(Math.abs(f.vx) / 3.4, 0, 1);
+    legRz = 0.42 * s * speedK;
+    legLz = -0.42 * s * speedK;
+    kneeRz = -0.18 - Math.max(0, -s) * 0.85 * speedK;
+    kneeLz = -0.15 - Math.max(0, s) * 0.85 * speedK;
+    hipY = 0.95 - Math.abs(c) * 0.024 * speedK;
+    hipTwist = s * 0.1 * speedK;
+    torY = s * 0.09 * speedK;
+    torX = 0.05 + speedK * 0.05;
+    shRz = 1.02 - s * 0.16 * speedK;
+    shLz = 0.66 + s * 0.26 * speedK;
+    headX = -0.02;
+    skirtX = -s * 0.05 * speedK;
   } else if (f.state === 'jump') {
-    legR = 0.35; legL = -0.25; kneeR = -0.7; kneeL = -0.5; shR = 1.5; shL = 0.3;
+    legRz = 0.5; legLz = -0.3; kneeRz = -0.95; kneeLz = -0.55;
+    shRz = 1.25; shLz = 0.45; elLz = 1.1;
+    torX = 0.1; hipY = 0.95; skirtX = 0.12;
   } else if (f.state === 'block') {
-    shR = 1.45; elR = 0.25; shL = 0.9; elL = 1.1; hipsY = 0.86; kneeR = -0.35; kneeL = -0.35; legR = 0.18; legL = -0.18;
+    // high two-handed guard, weight on the back foot
+    shRz = 1.62; shRx = -0.3; elRz = 0.95;
+    shLz = 1.42; shLx = -0.28; elLz = 1.15;
+    hipY = 0.9; hipTwist = -0.12;
+    legRz = 0.3; legLz = -0.34; kneeRz = -0.34; kneeLz = -0.28;
+    legRx = 0.09; legLx = -0.09;
+    torY = 0.16; torX = -0.02; torZ = -0.05; headX = 0.06;
   } else if (f.state === 'attack') {
     const at = f.stateT;
-    if (at < 0.10) { const q = at / 0.10; shR = lerp(1.1, -2.0, q); elR = lerp(0.55, 0.9, q); torsoY = lerp(0, -0.55, q); }
-    else if (at < 0.20) { const q = (at - 0.10) / 0.10; shR = lerp(-2.0, 1.7, q); elR = lerp(0.9, 0.05, q); torsoY = lerp(-0.55, 0.6, q); }
-    else { const q = (at - 0.20) / 0.18; shR = lerp(1.7, 1.1, q); elR = lerp(0.05, 0.55, q); torsoY = lerp(0.6, 0, q); }
-    legR = 0.3; legL = -0.3; kneeR = -0.25; kneeL = -0.25;
+    if (at < 0.10) {
+      /* --- wind-up: coil hips, raise the blade over the shoulder --- */
+      const q = easeOut(seg(at, 0, 0.10));
+      shRz = lerp(1.02, -2.2, q); shRx = lerp(0.06, -0.42, q); elRz = lerp(0.55, 1.05, q);
+      shLz = lerp(0.66, 0.42, q); elLz = lerp(0.95, 1.3, q);
+      hipTwist = lerp(0, -0.38, q);
+      torY = lerp(0, -0.85, q); torZ = lerp(0, -0.1, q); torX = lerp(0.03, -0.08, q);
+      hipY = lerp(0.95, 0.9, q);
+      legRz = lerp(0.1, 0.34, q); legLz = lerp(-0.08, -0.3, q);
+      kneeRz = lerp(-0.16, -0.36, q); kneeLz = lerp(-0.12, -0.3, q);
+      headY = 0.14; headX = 0.02;
+      arc = 0; arcRot = 1.35;
+    } else if (at < 0.21) {
+      /* --- the cut: hips fire first, then the blade whips through --- */
+      const q = easeIn(seg(at, 0.10, 0.21));
+      shRz = lerp(-2.2, 1.28, q); shRx = lerp(-0.42, 0.5, q); elRz = lerp(1.05, 0.05, q);
+      shLz = lerp(0.42, 0.95, q); elLz = lerp(1.3, 0.45, q);
+      hipTwist = lerp(-0.38, 0.5, q);
+      torY = lerp(-0.85, 0.95, q); torZ = lerp(-0.1, 0.2, q); torX = lerp(-0.08, 0.16, q);
+      hipY = lerp(0.9, 0.87, q);
+      legRz = lerp(0.34, 0.5, q); legLz = lerp(-0.3, -0.44, q);
+      kneeRz = lerp(-0.36, -0.2, q); kneeLz = lerp(-0.3, -0.14, q);
+      headY = lerp(0.14, 0.02, q); headX = lerp(0.02, 0.08, q);
+      swordSpin = -0.35 * q;
+      arc = Math.sin(Math.PI * q) * 0.95;      // whoosh fades in then out
+      arcRot = lerp(1.45, -1.25, q);
+    } else {
+      /* --- follow-through and recovery back to guard --- */
+      const q = easeOut(seg(at, 0.21, 0.4));
+      shRz = lerp(1.28, 1.02, q); shRx = lerp(0.5, 0.06, q); elRz = lerp(0.05, 0.55, q);
+      shLz = lerp(0.95, 0.66, q); elLz = lerp(0.45, 0.95, q);
+      hipTwist = lerp(0.5, 0, q);
+      torY = lerp(0.95, 0, q); torZ = lerp(0.2, 0, q); torX = lerp(0.16, 0.03, q);
+      hipY = lerp(0.87, 0.95, q);
+      legRz = lerp(0.5, 0.1, q); legLz = lerp(-0.44, -0.08, q);
+      kneeRz = lerp(-0.2, -0.16, q); kneeLz = lerp(-0.14, -0.12, q);
+      arc = 0; arcRot = -1.25;
+    }
   } else if (f.state === 'dash') {
-    shR = 0.9; elR = 0.15; torsoY = 0.35; fallZ = -0.32; legR = 0.6; legL = -0.5; kneeR = -0.2; kneeL = -0.9;
+    // lunging thrust: low stance, blade driven forward
+    shRz = 0.62; shRx = 0.22; elRz = -0.08;
+    shLz = 0.32; shLx = 0.1; elLz = 1.25;
+    hipTwist = 0.22; torY = 0.4; torX = 0.22; torZ = -0.12;
+    hipY = 0.87;
+    legRz = 0.72; legLz = -0.55; kneeRz = -0.4; kneeLz = -0.62;
+    legRx = 0.1; legLx = -0.06;
+    headX = 0.08; headY = 0.04;
+    skirtX = 0.16;
   } else if (f.state === 'hit') {
-    torsoZ = 0.22; shR = 0.4; shL = 0.2; headY = -0.3;
+    // recoil: head snaps back, body folds, weight drops onto the back leg
+    const q = easeOut(seg(f.stateT, 0, 0.12));
+    torX = lerp(0, -0.26, q); torZ = lerp(0, 0.3, q); torY = lerp(0, -0.22, q);
+    headX = lerp(0, -0.3, q); headY = lerp(0, -0.22, q);
+    shRz = lerp(1.02, 0.55, q); shLz = lerp(0.66, 0.3, q); elLz = lerp(0.95, 1.25, q);
+    legRz = lerp(0.1, -0.22, q); legLz = lerp(-0.08, 0.18, q);
+    kneeRz = lerp(-0.16, -0.3, q);
+    hipY = lerp(0.95, 0.91, q);
   } else if (f.state === 'ko') {
-    fallZ = f.koRot; shR = 0.6; shL = 0.4; legR = 0.15; legL = -0.1;
+    fallZ = f.koRot;
+    shRz = 0.55; shRx = 0.3; elRz = 0.25;
+    shLz = 0.4; shLx = -0.3; elLz = 0.35;
+    legRz = 0.22; legLz = -0.12; kneeRz = -0.3; kneeLz = -0.12;
+    torZ = 0.12; headX = 0.26; headY = 0.15;
+  } else {
+    /* ---------- idle: settle, breathe, shift weight ---------- */
+    hipY = 0.95 + breathe * 0.006;
+    hipTwist = idleSway * 0.03;
+    torZ = idleSway * 0.035;
+    torX = 0.03 + breathe * 0.008;
+    shRz = 1.02 + breathe * 0.025;
+    elRz = 0.55 + breathe * 0.02;
+    shLz = 0.66 - breathe * 0.02;
+    headY = idleSway * 0.1;
   }
 
-  r.shR.rotation.z = lerp(r.shR.rotation.z, shR, k);
-  r.elR.rotation.z = lerp(r.elR.rotation.z, elR, k);
-  r.shL.rotation.z = lerp(r.shL.rotation.z, shL, k);
-  r.elL.rotation.z = lerp(r.elL.rotation.z, elL, k);
-  r.torso.rotation.y = lerp(r.torso.rotation.y, torsoY, k);
-  r.torso.rotation.z = lerp(r.torso.rotation.z, torsoZ + breathe * 0.4, k);
-  r.legR.rotation.z = lerp(r.legR.rotation.z, legR, k);
-  r.legL.rotation.z = lerp(r.legL.rotation.z, legL, k);
-  r.kneeR.rotation.z = lerp(r.kneeR.rotation.z, kneeR, k);
-  r.kneeL.rotation.z = lerp(r.kneeL.rotation.z, kneeL, k);
-  r.hips.position.y = lerp(r.hips.position.y, hipsY, k);
+  /* ---------- physics-ish secondary motion ---------- */
+  const fwd = f.vx * f.facing;
+  torX += clamp(fwd * 0.022, -0.14, 0.14);                    // lean into motion
+  skirtX += clamp(-fwd * 0.05, -0.16, 0.16);                  // hakama drag
+  if (f.landT > 0) {                                          // landing crouch
+    const l = f.landT / 0.22;
+    hipY -= 0.07 * Math.sin(Math.PI * l);
+    kneeRz -= 0.4 * Math.sin(Math.PI * l);
+    kneeLz -= 0.4 * Math.sin(Math.PI * l);
+  }
+  // keep the face on the opponent
+  if (opp && !f.dead) {
+    const d = clamp((opp.x - f.x) * f.facing, -2, 2);
+    headY += clamp(d * 0.12, -0.25, 0.25);
+    headX += clamp((1.0 - opp.y) * 0.12 * f.facing, -0.12, 0.12);
+  }
+
+  /* ---------- drive the skeleton ---------- */
+  const HIP_LIFT = 0.045;   // soles sit exactly on the ground plane
+  r.hips.position.y = lerp(r.hips.position.y, hipY + HIP_LIFT, k);
+  r.hips.rotation.y = lerp(r.hips.rotation.y, hipTwist, k);
+  r.torso.rotation.x = lerp(r.torso.rotation.x, torX, k);
+  r.torso.rotation.y = lerp(r.torso.rotation.y, torY, k);
+  r.torso.rotation.z = lerp(r.torso.rotation.z, torZ, k);
+  r.head.rotation.x = lerp(r.head.rotation.x, headX, k);
   r.head.rotation.y = lerp(r.head.rotation.y, headY, k);
+
+  r.shR.rotation.z = lerp(r.shR.rotation.z, shRz, k);
+  r.shR.rotation.x = lerp(r.shR.rotation.x, shRx, k);
+  r.elR.rotation.z = lerp(r.elR.rotation.z, elRz, k);
+  /* the free hand holds the hilt: solve the arm for real instead of guessing.
+     Torso space, 2-bone IK aimed at a grip point on the tsuka. */
+  const twoHanded = f.state === 'idle' || f.state === 'walk' || f.state === 'attack' ||
+                    f.state === 'block' || f.state === 'dash';
+  if (twoHanded && r.ikGrip) {
+    r.torso.updateMatrixWorld(true);                    // so the sword is where we just posed it
+    const grip = r.ikGrip.set(-0.085, 0, 0).applyMatrix4(r.sword.matrixWorld);
+    r.torso.worldToLocal(grip);
+    const S = r.shL.position;                           // shoulder, torso space
+    const dx = grip.x - S.x, dy = grip.y - S.y, dz = grip.z - S.z;
+    const L1 = 0.30, L2 = 0.275;
+    const reach = Math.hypot(dx, dy, dz);
+    const d = clamp(reach, 0.12, L1 + L2 - 0.02);
+    const cosE = (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2);
+    const e = Math.acos(clamp(cosE, -1, 1));
+    const bend = -(Math.PI - e);                        // elbow curls backwards
+    const phi = Math.atan2(L2 * Math.sin(bend), L1 + L2 * Math.cos(bend));
+    // swing the chain's plane so its reach vector points at the grip, then tilt it
+    const psi = Math.atan2(dx, Math.hypot(dy, dz));
+    const aimZ = psi - phi;
+    const aimX = Math.atan2(-dz, -dy);
+    const kIK = Math.min(1, dt * 45);   // grip must keep up with the blade
+    r.shL.rotation.z = lerp(r.shL.rotation.z, aimZ, kIK);
+    r.shL.rotation.x = lerp(r.shL.rotation.x, aimX, kIK);
+    r.elL.rotation.z = lerp(r.elL.rotation.z, bend, kIK);
+  } else {
+    r.shL.rotation.z = lerp(r.shL.rotation.z, shLz, k);
+    r.shL.rotation.x = lerp(r.shL.rotation.x, shLx, k);
+    r.elL.rotation.z = lerp(r.elL.rotation.z, elLz, k);
+  }
+
+  r.legR.rotation.z = lerp(r.legR.rotation.z, legRz, k);
+  r.legL.rotation.z = lerp(r.legL.rotation.z, legLz, k);
+  r.legR.rotation.x = lerp(r.legR.rotation.x, legRx, k);
+  r.legL.rotation.x = lerp(r.legL.rotation.x, legLx, k);
+  r.kneeR.rotation.z = lerp(r.kneeR.rotation.z, kneeRz, k);
+  r.kneeL.rotation.z = lerp(r.kneeL.rotation.z, kneeLz, k);
+
+  r.skirt.rotation.x = lerp(r.skirt.rotation.x, skirtX, Math.min(1, dt * 9));
+  r.sword.rotation.x = lerp(r.sword.rotation.x, swordSpin, Math.min(1, dt * 22));
+
   r.fall.rotation.z = f.state === 'ko' ? fallZ : lerp(r.fall.rotation.z, fallZ, k);
-  // Wound visibility
+
+  // blade whoosh arc
+  if (r.arc) {
+    r.arc.material.opacity = lerp(r.arc.material.opacity, arc, Math.min(1, dt * 55));
+    r.arc.rotation.z = arcRot;
+    r.arc.visible = r.arc.material.opacity > 0.01;
+  }
+
   r.wound.visible = bloodOn && f.hp < 100;
 }
 
@@ -1216,7 +1412,7 @@ function updateHUD() {
 
 /* ================= Main loop ================= */
 let last = performance.now();
-let camDist = 9; // smoothed camera distance (auto-fit)
+let camDist = 7; // smoothed camera distance (auto-fit)
 function loop(now) {
   requestAnimationFrame(loop);
   if (!webglOK) return;
@@ -1260,12 +1456,12 @@ function loop(now) {
     const wide = aspect > 1.25;
     // Wide screens: keep the whole dojo in the right half, clear of the title card.
     // Portrait: centre it.
-    const halfW = wide ? 7.9 : 3.2;
-    const homeDist = clamp(halfW / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect), wide ? 9 : 7.2, 22);
+    const halfW = wide ? 6.8 : 3.0;
+    const homeDist = clamp(halfW / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect), wide ? 8 : 6.6, 22);
     const lookX = wide ? -halfW * 0.5 : 0;
     const sway = Math.sin(now * 0.00016) * (wide ? 2.1 : 1.2);
-    camera.position.set(lookX + sway, 2.45 + Math.sin(now * 0.00021) * 0.1, homeDist);
-    camera.lookAt(lookX, 1.2, -1.2);
+    camera.position.set(lookX + sway, 1.72 + Math.sin(now * 0.00021) * 0.09, homeDist);
+    camera.lookAt(lookX, 1.12, -1.2);
     renderer.render(scene, camera);
     framesRendered++;
     updateHUD();
@@ -1277,15 +1473,15 @@ function loop(now) {
   // Auto-fit: distance is derived from how far apart the fighters are, so both
   // are always inside the frame no matter the window aspect ratio.
   const spread = Math.abs(Game.player.x - Game.enemy.x) / 2 + 1.6;
-  const needed = clamp(spread / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect || 16 / 9)), 6.8, 21);
+  const needed = clamp(spread / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect || 16 / 9)), 5.9, 21);
   camDist += (needed - camDist) * Math.min(1, dt * 4); // smooth dolly, no snapping
-  let cx = midX * 0.9, cy = 2.6, cz = camDist;
+  let cx = midX * 0.9, cy = 1.62, cz = camDist;   // eye level
   if (Game.shakeMag > 0.002) {
     cx += rand(-Game.shakeMag, Game.shakeMag); cy += rand(-Game.shakeMag, Game.shakeMag) * 0.6;
     Game.shakeMag *= Math.pow(0.001, dt);
   }
   camera.position.set(cx, cy, cz);
-  camera.lookAt(midX * 0.9, 1.0, 0);
+  camera.lookAt(midX * 0.9, 1.02, 0);
 
   renderer.render(scene, camera);
   framesRendered++;
