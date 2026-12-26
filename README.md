@@ -13,6 +13,12 @@ python3 -m http.server 8000
 
 Or just open `index.html` in a browser (WebGL required — Chrome/Edge/Firefox/Safari).
 
+## Flow
+
+1. **Home page** — sunset dojo behind the title card, pick Easy / Normal / Hard.
+2. Press **START THE DUEL** (or `Enter`) — the camera swings into the arena, "ROUND 1 … FIGHT!".
+3. Win **2 rounds** to take the match. From the result screen: rematch, or back to home.
+
 ## Controls
 
 | Action | Keys |
@@ -28,8 +34,13 @@ Mobile: on-screen buttons appear automatically.
 
 ## Features
 
-- **Real 3D** — procedural samurai rigs (armor plates, hakama, topknot, katana) with PBR materials,
-  directional sun + soft shadows, fog, torii gate, bamboo, stone lanterns, mountains, sunset sky
+- **Realistic samurai figure** — kabuto helmet with shikoro neck guard and gold maedate crest,
+  iron menpo face mask, laced *dō* cuirass (4 lames with cords), *sode* shoulder guards, *kote*
+  forearm strips, *kusazuri* skirt plates, pleated hakama, obi with knot, waraji sandals, a
+  wakizashi in the belt, and a properly curved katana (tsuba, habaki, wrapped tsuka, bright edge)
+- **Japanese environment** — Mt. Fuji with snow cap, five-storey pagoda, Himeji-style castle keep,
+  red torii gate, sakura trees dropping petals, bamboo grove, stone lanterns (tōrō) with warm light,
+  noren banners with 武, stone path, raked-gravel ground, layered hazy hills and a sunset sky
 - **Blood system** — spray bursts on every clean hit, blood trail on the blade during swings,
   persistent ground splatter & pools that stain the arena, growing wound decals on fighters,
   blood drips when wounded, KO blood bursts, and a red screen vignette as your HP drops
@@ -39,7 +50,8 @@ Mobile: on-screen buttons appear automatically.
 - Best-of-3 rounds, 60s timer, KO slow-mo, screen shake, hit-stop
 - Synthesized sound effects (WebAudio, no audio files)
 - Career wins/losses saved in `localStorage`
-- Responsive + touch controls for mobile
+- Responsive + touch controls for mobile; the camera auto-fits both fighters on any screen shape
+- Home screen with cinematic camera, `Enter` to start
 
 ## Deploy to Vercel (free)
 
@@ -65,7 +77,7 @@ vercel --prod # deploy to production
 ```
 index.html     — UI, HUD, menus
 style.css      — styling + blood vignette
-game.js        — 3D engine (world, fighters, AI, combat, blood, sound)
+game.js        — 3D engine (Japanese world, samurai rig, AI, combat, blood, sound)
 three.min.js   — Three.js r128 (vendored, MIT license)
 vercel.json    — Vercel config (headers + caching)
 ```
