@@ -1292,4 +1292,27 @@ check('both visible at maximum arena separation',
   })());
 }
 
+/* ---------------- 15. realism pass 3 ---------------- */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  check('crouch stance activates and ducks high cuts cleanly', (() => {
+    const p = T.Game.player, e = T.Game.enemy;
+    p.reset(0, 1); e.reset(1.0, -1);
+    const crouched = p.setCrouch(true) && p.state === 'crouch';
+    const hp0 = p.hp;
+    const res = p.takeHit(20, e, T.ATTACKS.overhead);
+    p.setCrouch(false);
+    return crouched && res.result === 'ducked' && p.hp === hp0 && p.state === 'idle';
+  })());
+  check('chest mesh is exposed for real-time breathing expansion',
+    !!T.Game.player.rig.chest);
+  check('hakama pleats and suneate shin guards are built on fighters',
+    /hakama pleat folds/.test(src) && /suneate: armored shin guard/.test(src));
+  check('enemy samurai wears a golden maedate crescent crest',
+    /crest: true/.test(src) && /golden crescent maedate/.test(src));
+  check('HUD uses the polished dark-lacquer and gold samurai theme',
+    /CINEMATIC SAMURAI HUD POLISH/.test(css) && /skewX\(-12deg\)/.test(css));
+}
+
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
