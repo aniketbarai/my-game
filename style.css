@@ -112,7 +112,7 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
     linear-gradient(100deg, rgba(6,5,12,.86) 0%, rgba(6,5,12,.72) 34%, rgba(6,5,12,.40) 64%, rgba(6,5,12,.10) 88%, rgba(6,5,12,.02) 100%);
 }
 .home-shell{
-  width:min(640px,100%);
+  width:min(820px,100%);
   max-height:100%;
   display:grid;
   grid-template-columns:minmax(0,1fr);
@@ -150,14 +150,14 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 .home-tagline em{font-style:normal; color:#f43f5e;}
 .home-logo{
   display:block;
-  width:clamp(66px,10.5vh,116px); height:auto; margin:0;
+  width:clamp(80px,13.5vh,150px); height:auto; margin:0;
   flex:0 0 auto;
   filter:drop-shadow(0 16px 38px rgba(185,28,28,.45));
   pointer-events:none; user-select:none;
 }
 .home-title{
   font-family:'Orbitron',sans-serif; font-weight:900;
-  font-size:clamp(29px,4.3vw,56px); line-height:1; margin:0;
+  font-size:clamp(34px,5.6vw,76px); line-height:1; margin:0;
   letter-spacing:.012em; white-space:nowrap;
   text-shadow:0 6px 30px rgba(0,0,0,.72);
 }
@@ -165,41 +165,41 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 .home-lede{color:#cbd5e1; font-size:clamp(12.5px,1vw,14.5px); margin:clamp(6px,1.2vh,12px) 0 0; max-width:46ch; text-shadow:0 2px 8px rgba(0,0,0,.55);}
 .stats-line{font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:#8b97a8; margin:0; min-height:13px;}
 
+/* no box at all: the choices are plain rows sitting on the arena,
+   divided by one hairline each, so nothing crowds the screen */
 .home-panel{
-  position:relative; width:min(480px,100%);
-  display:flex; flex-direction:column; gap:clamp(9px,1.6vh,14px);
-  padding:clamp(13px,2vh,20px);
-  border-radius:20px;
-  border:1px solid rgba(255,255,255,.16);
-  background:linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.035) 46%, rgba(255,255,255,.055));
-  box-shadow:0 26px 60px rgba(0,0,0,.5), 0 2px 0 rgba(255,255,255,.10) inset, 0 -1px 0 rgba(0,0,0,.35) inset;
-  -webkit-backdrop-filter:blur(20px) saturate(150%);
-  backdrop-filter:blur(20px) saturate(150%);
+  position:relative; width:min(620px,100%);
+  display:flex; flex-direction:column; gap:clamp(16px,2.6vh,26px);
+  margin-top:clamp(6px,2.2vh,26px);      /* air between the title row and the choices */
+  padding:0; border:0; border-radius:0;
+  background:none; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none;
 }
-/* the three choices read as one block: a label column on the left, controls on the right */
+/* label on the left, controls pushed to the right edge — every row lines up */
 .home-choices{display:flex; flex-direction:column;}
-.home-row{display:flex; align-items:center; gap:10px; padding:clamp(4px,0.85vh,7px) 0;}
-.home-row + .home-row{border-top:1px solid rgba(255,255,255,.055);}
+.home-row{
+  display:flex; align-items:center; gap:clamp(12px,2vw,20px);
+  padding:clamp(10px,1.6vh,15px) 0;
+  border-bottom:1px solid rgba(255,255,255,.11);
+}
 .home-row .diff-label{
-  margin:0; flex:0 0 clamp(66px,8vw,86px); white-space:nowrap;
+  margin:0; flex:0 0 clamp(70px,8vw,94px); white-space:nowrap;
   font-family:'Rajdhani',system-ui,sans-serif; font-weight:600;
-  font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:#94a3b8;
+  font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:#a8b3c4;
 }
 
 /* action block: the summary of what those choices mean, then the one button that starts it */
 .home-actions{
-  display:flex; flex-direction:column; gap:clamp(6px,1.1vh,10px);
-  border-top:1px solid rgba(255,255,255,.1);
-  padding-top:clamp(9px,1.5vh,14px);
+  display:flex; flex-direction:column; gap:clamp(8px,1.3vh,12px);
+  padding-top:clamp(2px,0.6vh,5px);
 }
 .home-row .difficulty{
-  flex:1 1 auto; min-width:0; display:flex; gap:4px; margin:0; padding:4px;
-  border-radius:12px; background:rgba(6,5,12,.72); border:1px solid rgba(255,255,255,.06);
-  justify-content:stretch;
+  flex:1 1 auto; min-width:0; display:flex; gap:6px; margin:0; padding:0;
+  border:0; border-radius:0; background:none;
+  justify-content:flex-end;
 }
 .home-row .diff-btn{
-  flex:1 1 0; min-width:0; max-width:none; min-height:38px; padding:0 6px;
-  font-size:11px; letter-spacing:.08em; border-radius:9px;
+  flex:0 0 auto; min-width:0; max-width:none; min-height:34px; padding:0 16px;
+  font-size:11.5px; letter-spacing:.08em; border-radius:8px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
 .home-row .diff-btn{background:transparent; border-color:transparent; box-shadow:none;}
@@ -235,14 +235,10 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
   padding:3px 7px; border-radius:6px; border:1px solid rgba(255,255,255,.35); opacity:.75;
 }
 
-.home-panel::before{
-  content:""; position:absolute; inset:0 18px auto; height:1px; border-radius:1px;
-  background:linear-gradient(90deg, rgba(244,63,94,0), rgba(244,63,94,.6), rgba(244,63,94,0));
-}
 /* reads back the three choices right above the button, so the panel answers
    "what am I about to start?" without another click */
 .home-summary{
-  margin:0; text-align:center;
+  margin:0; text-align:left;
   font-family:'Rajdhani',system-ui,sans-serif;
   font-size:clamp(11px,1vw,12.5px); letter-spacing:.04em; color:#9aa6b8;
 }
@@ -354,7 +350,7 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 
 /* the card only appears when it cannot crowd the menu: a reserved gutter opens on the right */
 @media (min-width:1000px) and (min-height:580px){
-  .home-shell{max-width:min(640px, calc(100% - 300px));}   /* keep clear of the corner card */
+  .home-shell{max-width:min(820px, calc(100% - 300px));}   /* keep clear of the corner card */
   .howto{display:block;}
 }
 /* very wide: give the column a generous inset instead of glueing it to the edge */
@@ -364,8 +360,8 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
 /* narrow: the column already stacks, so only the sizes and the scrim change */
 @media (max-width:880px){
   .home-shell{gap:clamp(9px,2vh,18px); width:100%;}
-  .home-logo{width:clamp(58px,9vh,92px);}
-  .home-title{font-size:clamp(26px,6.4vw,46px);}
+  .home-logo{width:clamp(54px,8.5vh,88px);}
+  .home-title{font-size:clamp(27px,6.6vw,48px);}
   .home-brand-row{gap:10px;}
   .home-tagline{max-width:30ch;}
   .home-panel{width:100%;}
@@ -381,10 +377,10 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
   .home-lede,.home-eyebrow,.home-summary,.home-credit{display:none;}
   .home-title{font-size:clamp(22px,2.9vw,34px);}
   .home-tagline{font-size:clamp(12.5px,1.5vw,16px); margin-top:3px;}
-  .home-panel{padding:10px; gap:7px;}
-  .home-row{padding:3px 0;}
-  .home-row .diff-btn{min-height:30px; font-size:10px;}
-  .home-actions{gap:6px; padding-top:8px;}
+  .home-panel{gap:9px; margin-top:8px;}
+  .home-row{padding:5px 0;}
+  .home-row .diff-btn{min-height:29px; padding:0 12px; font-size:10px;}
+  .home-actions{gap:6px; padding-top:2px;}
   .btn-home{padding:10px; font-size:14px;}
   .btn-story{min-height:26px;}
   .btn-key{display:none;}
@@ -396,10 +392,10 @@ kbd{background:#1f1f38;border:1px solid #3a3a5e;border-bottom-width:3px;border-r
   .home-title{font-size:19px;}
   .home-tagline{font-size:12px; margin-top:2px;}
   .home-eyebrow,.home-summary,.home-credit,.stats-line,.home-foot{display:none;}
-  .home-panel{gap:5px; padding:9px;}
-  .home-row{padding:2px 0;}
-  .home-row .diff-btn{min-height:27px;}
-  .home-actions{padding-top:7px;}
+  .home-panel{gap:6px; margin-top:5px;}
+  .home-row{padding:3px 0;}
+  .home-row .diff-btn{min-height:26px;}
+  .home-actions{padding-top:1px;}
   .btn-home{padding:8px; font-size:13px;}
   .btn-story{display:none;}
 }
