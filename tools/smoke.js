@@ -392,6 +392,67 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   T.Game.ai.dummy = false;
 }
 
+/* ---------------- 3i. branding: The Last War ---------------- */
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  check('the game is titled The Last War',
+    /<title>The Last War/.test(html) && /home-title[^>]*>THE LAST <em>WAR<\/em>/.test(html),
+    (html.match(/<title>([^<]*)<\/title>/) || [])[1]);
+  check('no stale Blade Duel branding is left in the page', !/BLADE DUEL|BLADE <em>DUEL/i.test(html));
+
+  // icons and manifest are wired and actually exist
+  const needs = ['assets/branding/favicon.ico', 'assets/branding/favicon-32.png',
+    'assets/branding/apple-touch-icon.png', 'assets/branding/hero-logo.png',
+    'assets/branding/icon-192.png', 'assets/branding/icon-512.png'];
+  const missingIcons = needs.filter(f => !fs.existsSync(path.join(ROOT, f)));
+  check('the logo and every icon file exist', missingIcons.length === 0,
+    missingIcons.length ? 'missing: ' + missingIcons.join(', ') : needs.length + ' files');
+  check('the page links the icon, apple-touch-icon and manifest',
+    /rel="icon"[^>]*favicon\.ico/.test(html) && /rel="apple-touch-icon"/.test(html) && /rel="manifest"/.test(html));
+  check('the home screen shows the crest', /class="home-logo"[^>]*hero-logo\.png/.test(html));
+
+  // PNG headers: the icons must be square and the size they claim
+  function pngSize(file) {
+    const b = fs.readFileSync(path.join(ROOT, file));
+    if (b.readUInt32BE(0) !== 0x89504e47) return null;
+    return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  }
+  const s512 = pngSize('assets/branding/icon-512.png');
+  const s192 = pngSize('assets/branding/icon-192.png');
+  const s180 = pngSize('assets/branding/apple-touch-icon.png');
+  check('icons are square at their declared sizes',
+    s512 && s512.w === 512 && s512.h === 512 && s192.w === 192 && s180.w === 180,
+    '512=' + JSON.stringify(s512) + ' 192=' + JSON.stringify(s192) + ' 180=' + JSON.stringify(s180));
+
+  // the ico really is an icon container with several sizes
+  const ico = fs.readFileSync(path.join(ROOT, 'assets/branding/favicon.ico'));
+  const icoCount = ico.readUInt16LE(4);
+  check('favicon.ico carries multiple resolutions', ico.readUInt16LE(0) === 0 && icoCount >= 2,
+    icoCount + ' sizes in the .ico');
+
+  // web manifest
+  const man = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  check('the web manifest names the game and lists installable icons',
+    man.name.indexOf('The Last War') === 0 && man.short_name === 'The Last War' &&
+    man.icons.length >= 2 && man.icons.every(i => fs.existsSync(path.join(ROOT, i.src))),
+    man.short_name + ' / ' + man.icons.length + ' icons');
+
+  // social cards point at a real image
+  const og = (html.match(/property="og:image" content="([^"]+)"/) || [])[1] || '';
+  check('the social preview image resolves to a shipped file',
+    og.indexOf('assets/branding/') > 0 && fs.existsSync(path.join(ROOT, og.replace(/^https?:\/\/[^/]+\//, ''))),
+    og.split('/').pop());
+
+  // deploy config stays valid and caches the brand
+  const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  check('vercel.json stays valid and caches the branding folder',
+    Array.isArray(vercel.headers) && vercel.headers.some(h => /branding/.test(h.source)));
+
+  // the artwork itself must be a real image, not a placeholder
+  const hero = fs.statSync(path.join(ROOT, 'assets/branding/hero-logo.png'));
+  check('the crest artwork is present and substantial', hero.size > 50000, Math.round(hero.size / 1024) + ' KB');
+}
+
 /* ---------------- 3h. rounds, HUD and menus ---------------- */
 {
   const A = T.Game, p = A.player, e = A.enemy;

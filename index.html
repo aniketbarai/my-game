@@ -3,8 +3,24 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>BLADE DUEL 3D — Sword Fight Arena</title>
-<meta name="description" content="A realistic 3D sword fighting game set in a Japanese sunset dojo. Duel a samurai ronin, block, parry and strike. Free in your browser." />
+<title>The Last War — Samurai Combat Arena</title>
+<meta name="description" content="The Last War is a realistic 3D samurai fighting game set in a Japanese dojo. Draw the katana, block, parry and cut down the ronin. Free in your browser." />
+<meta name="theme-color" content="#0b0f14" />
+
+<!-- brand / icons -->
+<link rel="icon" href="assets/branding/favicon.ico" sizes="any" />
+<link rel="icon" type="image/png" sizes="32x32" href="assets/branding/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="16x16" href="assets/branding/favicon-16.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="assets/branding/apple-touch-icon.png" />
+<link rel="manifest" href="manifest.webmanifest" />
+
+<!-- social preview -->
+<meta property="og:type" content="website" />
+<meta property="og:title" content="The Last War — Samurai Combat Arena" />
+<meta property="og:description" content="A realistic 3D samurai duel in a Japanese dojo. Draw the katana, block, parry and cut down the ronin." />
+<meta property="og:image" content="https://agamez.vercel.app/assets/branding/icon-512.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="https://agamez.vercel.app/assets/branding/icon-512.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
@@ -14,10 +30,10 @@
 <div id="app">
   <!-- Top bar -->
   <header class="topbar">
-    <div class="logo">⚔️ BLADE <span>DUEL 3D</span></div>
+    <div class="logo"><img class="brand-mark" src="assets/branding/favicon-32.png" alt="" width="22" height="22" />THE LAST <span>WAR</span></div>
     <div class="top-actions">
       <button id="btnPause" class="icon-btn" title="Pause (P)">⏸</button>
-      <button id="btnExit" class="icon-btn exit-btn hidden" title="Exit the duel (Esc)">✕</button>
+      <button id="btnExit" class="icon-btn exit-btn hidden" title="Exit the battle (Esc)">✕</button>
       <button id="btnSound" class="icon-btn" title="Toggle sound">🔊</button>
       <button id="btnSettings" class="icon-btn" title="Settings">⚙</button>
       <button id="btnHelp" class="icon-btn" title="How to play">?</button>
@@ -63,8 +79,10 @@
       <!-- ================= HOME / LANDING PAGE ================= -->
       <div id="menu" class="overlay home">
         <div class="home-main">
-          <h1 class="home-title">BLADE <em>DUEL</em></h1>
-          <p class="home-lede">Block, parry and beat the ronin.</p>
+          <img class="home-logo" src="assets/branding/hero-logo.png" alt="The Last War"
+               width="220" height="220" fetchpriority="high" />
+          <h1 class="home-title">THE LAST <em>WAR</em></h1>
+          <p class="home-lede">Draw the katana. Block, parry, and cut down the ronin.</p>
 
           <div class="home-row">
             <span class="diff-label">Opponent</span>
@@ -214,7 +232,7 @@
       <!-- Exit confirmation -->
       <div id="exitConfirm" class="overlay exit-confirm hidden">
         <div class="panel small exit-panel">
-          <div class="panel-badge danger">LEAVE THE DUEL</div>
+          <div class="panel-badge danger">LEAVE THE BATTLE</div>
           <h2>Exit to the dojo?</h2>
           <p class="tagline">This match will be abandoned — your round score is lost.</p>
           <button id="btnExitYes" class="btn-primary btn-danger">✕ &nbsp;EXIT TO HOME</button>

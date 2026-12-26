@@ -1,6 +1,6 @@
 # ASSET_CREDITS
 
-Every asset that is used by, or required from, Blade Duel 3D — with source, author, license,
+Every asset that is used by, or required from, The Last War — with source, author, license,
 commercial-use status and attribution requirement.
 
 ## Status summary (read this first)
@@ -28,6 +28,13 @@ verified download list.
 | GLTFLoader.js / DRACOLoader.js / SkeletonUtils.js (`vendor/`) | same npm tarball, `examples/js/…` | three.js authors | MIT | Yes | Yes — as above |
 | CesiumMan.glb (`tools/fixtures/`, test fixture only) | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan | © 2017 Cesium | CC BY 4.0 | Yes | Yes — `licenses/CesiumMan-CC-BY-4.0.txt`; **not rendered in the game** |
 | World, characters, katana, cloth, weather, particles | written in this repo (`game.js`) | original work | No third-party rights | Yes | No |
+| **Game logo / crest (`assets/branding/*`)** | supplied by the project owner | project owner | **All rights reserved** (not CC, not public domain) | Yes — by the owner only | n/a |
+| Game name "The Last War" and wordmark | project owner | project owner | **All rights reserved** | Yes — by the owner only | n/a |
+
+### Brand assets are not open-licensed
+
+The crest, icons and the name "The Last War" belong to the project owner. They are committed here so the
+game can ship them, and they are explicitly **excluded** from any CC0/CC-BY claim made elsewhere in this file.
 
 ## Assets to download (required slots, not yet installed)
 

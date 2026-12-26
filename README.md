@@ -1,4 +1,4 @@
-# ⚔️ BLADE DUEL 3D — Realistic Sword Fighting Browser Game
+# ⚔️ THE LAST WAR — Realistic Samurai Combat in the Browser
 
 A **3D** sword-fighting game that runs entirely in the browser (Three.js, vendored locally — no CDN needed).
 Duel an AI samurai (Ronin / Shogun) in a sunset dojo with realistic lighting, shadows and **blood effects**.
@@ -158,6 +158,20 @@ turns glossy with standing puddles. Settings → Weather (Auto / Clear / Rain) p
 
 **Sky IBL** — a small equirect canvas painted from the arena palette is baked through PMREM into
 `scene.environment`, so armour, lacquer and wet stone reflect the arena instead of a grey void.
+
+## Branding
+
+| File | Use |
+|---|---|
+| `assets/branding/logo.png` | master artwork (1024², transparent) |
+| `assets/branding/hero-logo.png` | home-screen crest, soft radial fade baked in |
+| `assets/branding/icon-512.png`, `icon-192.png` | install icons (web manifest) |
+| `assets/branding/apple-touch-icon.png` | iOS home screen |
+| `assets/branding/favicon.ico`, `favicon-32.png`, `favicon-16.png` | browser tab |
+
+Title, description, `og:`/Twitter cards, theme colour and the web manifest all read
+"The Last War". The mark is original artwork supplied by the project owner — see
+`ASSET_CREDITS.md`; it is not CC-licensed and must not be reused outside this game.
 
 ## Round flow, HUD and controls (latest pass)
 
