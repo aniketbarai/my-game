@@ -376,7 +376,7 @@ const $ = id => document.getElementById(id);
 let bloodOn = true;
 
 /* ================= settings ================= */
-const Settings = { quality: 'medium', arena: 'sunset', shake: true, volMaster: 90, volMusic: 50, volSfx: 90, weather: 'auto' };
+const Settings = { quality: 'medium', arena: 'sunset', shake: true, volMaster: 90, volMusic: 50, volSfx: 90, weather: 'auto', controls: 'simple' };
 function loadSettings() {
   const s = store.get('bladeSettings', null);
   if (s && typeof s === 'object') Object.assign(Settings, s);
@@ -3537,6 +3537,7 @@ class Fighter {
     else if (kind === 'low') spec = ATTACKS.low;
     else if (kind === 'kick') spec = ATTACKS.kick;
     else if (kind === 'pommel') spec = ATTACKS.pommel;
+    else if (kind === 'coach') spec = ATTACKS.coach;
     else {
       step = chaining ? Math.min(2, this.comboStep + 1) : 0;
       spec = [ATTACKS.light1, ATTACKS.light2, ATTACKS.light3][step];
@@ -3684,6 +3685,11 @@ class Fighter {
   }
 
   takeHit(dmg, attacker, atk) {
+    const out = this.resolveHit(dmg, attacker, atk);
+    Tutorial.hit(this, out.result, atk);
+    return out;
+  }
+  resolveHit(dmg, attacker, atk) {
     if (this.dead) return { result: 'none' };
     if (this.state === 'knockdown' || this.state === 'getup') return { result: 'none', dmg: 0 };
     atk = atk || ATTACKS.light1;
@@ -4344,7 +4350,129 @@ if (webglOK) {
   resizeRenderer();
 }
 
+/* ================= Beginner tutorial =================
+   Runs on the practice dummy: move, attack, block, parry, heavy. The dummy only
+   swings during the two defence steps, with a slow cut that is easy to read. */
+ATTACKS.coach = Object.assign({}, ATTACKS.light1, { key: 'coach', wind: 0.5, cost: 0, chain: null });
+ATTACKS.coach.end = ATTACKS.coach.wind + ATTACKS.coach.cut + ATTACKS.coach.rec;
+ATTACKS.coach.hit = [ATTACKS.coach.wind * 0.8, ATTACKS.coach.end];   // nothing connects during the long wind-up
+const Tutorial = {
+  active: false, i: 0, count: 0, timer: 0, lastX: 0, cued: false,
+  steps: [
+    { id: 'move', need: 2.5, title: 'Move', text: () => 'Walk left and right with A and D.' },
+    { id: 'attack', need: 3, title: 'Attack', text: () => (isSimple() ? 'Walk up to the dummy and left click (or J).' : 'Walk up to the dummy and press J.') },
+    { id: 'block', need: 2, title: 'Block', text: () => 'Stay close. Hold right click (or K) to stop the cut.' },
+    { id: 'parry', need: 1, title: 'Parry', text: () => 'Let go, then press right click (or K) when you see NOW.' },
+    { id: 'heavy', need: 2, title: 'Heavy attack', text: () => (isSimple() ? 'Shift + click (or U). Heavy cuts break guards.' : 'Press U. Heavy cuts break guards.') }
+  ],
+  step() { return (this.active && this.steps[this.i]) || null; },
+  start() {
+    pickMode(true);
+    startMatch();
+    if (Game.mode === 'menu') return;            // the desktop-only gate refused
+    this.active = true; this.i = 0; this.count = 0; this.timer = 1.5; this.cued = false;
+    this.lastX = Game.player.x;
+    $('tutorial').classList.remove('hidden');
+    this.paint();
+  },
+  stop() {
+    if (!this.active) return;
+    this.active = false;
+    $('tutorial').classList.add('hidden');
+    pickMode(false);
+  },
+  paint(cue) {
+    const st = this.step();
+    $('tutorialTitle').textContent = st ? 'Step ' + (this.i + 1) + ' of ' + this.steps.length + ' · ' + st.title : 'Tutorial complete';
+    $('tutorialText').textContent = st ? st.text() : 'You are ready. Exit with ✕, or keep practising here.';
+    $('tutorialCount').textContent = cue || (st && st.id !== 'move' ? this.count + ' / ' + st.need : '');
+  },
+  progress(n) {
+    const st = this.step(); if (!st) return;
+    this.count += n;
+    if (this.count >= st.need) {
+      this.i++; this.count = 0; this.timer = 1.5; this.cued = false;
+      showCombo('WELL DONE!', '#fbbf24');
+    }
+    this.paint();
+  },
+  /* called with the outcome of every blow that reaches a fighter */
+  hit(victim, result, atk) {
+    const st = this.step(); if (!st) return;
+    if (victim === Game.player) {
+      if (st.id === 'block' && (result === 'blocked' || result === 'parry')) this.progress(1);
+      else if (st.id === 'parry' && result === 'parry') this.progress(1);
+    } else if (result === 'hit') {
+      if (st.id === 'attack') this.progress(1);
+      else if (st.id === 'heavy' && atk && atk.key === 'heavy') this.progress(1);
+    }
+  },
+  update(dt) {
+    if (!this.active || Game.mode !== 'fight') return;
+    const p = Game.player, e = Game.enemy, st = this.step();
+    // nobody can lose or run dry while learning
+    p.hp = e.hp = 100; p.stamina = e.stamina = 100;
+    if (!st) return;
+    if (st.id === 'move') {
+      const d = Math.abs(p.x - this.lastX); this.lastX = p.x;
+      if (d > 0) { this.count += d; if (this.count >= st.need) this.progress(0); }
+      return;
+    }
+    if (st.id !== 'block' && st.id !== 'parry') return;
+    if (e.state === 'attack') {
+      if (st.id === 'parry' && !this.cued && e.stateT >= 0.2) { this.cued = true; this.paint('NOW!'); }
+      return;
+    }
+    if (Math.abs(p.x - e.x) > 1.15) {
+      if (e.canAct()) { e.vx = e.facing * 1.8; e.state = 'walk'; }
+      this.timer = 1.2;
+      return;
+    }
+    if (e.state === 'walk') { e.vx = 0; e.state = 'idle'; }
+    this.timer -= dt;
+    if (this.timer <= 0 && e.queueAttack('coach')) {
+      this.timer = 2.2; this.cued = false;
+      this.paint();
+    }
+  }
+};
+
 /* ================= Input ================= */
+/* Two layouts: 'simple' (WASD + mouse) and 'classic' (the original keys).
+   J / U / K / L keep working in both. */
+const SPRINT_AFTER = 1.0;      // simple: seconds of holding a direction before sprinting
+const POMMEL_RANGE = 0.85;     // simple: this close, the kick button strikes with the pommel
+let moveHeld = 0, moveDir = 0;
+const isSimple = () => Settings.controls !== 'classic';
+function kickKind() {
+  const p = Game.player, e = Game.enemy;
+  return isSimple() && p && e && Math.abs(e.x - p.x) < POMMEL_RANGE ? 'pommel' : 'kick';
+}
+/* one list drives the pause menu, the home card, the full guide and the bottom hint */
+function controlList() {
+  const s = isSimple();
+  return [
+    ['Move / jump / crouch', 'A D / W / S'],
+    ['Attack', s ? 'Left click or J' : 'J, F or left click'],
+    ['Heavy attack', s ? 'Shift + click or U' : 'U'],
+    ['Overhead / low sweep', 'W + J / S + J'],
+    ['Block (tap to parry)', 'Right click or K'],
+    ['Dodge', 'Space'],
+    ['Dash', 'Double-tap A or D'],
+    ['Sprint', s ? 'Keep holding A or D' : 'Shift'],
+    ['Kick', s ? 'F (pommel up close)' : 'E'],
+    ['Pommel / feint', s ? null : 'R / C'],
+    ['Throw kunai', s ? 'E' : 'T'],
+    ['Slow motion', 'Q']
+  ].filter(r => r[1]);
+}
+function renderControls() {
+  const rows = controlList().map(([a, k]) => '<li><span>' + a + '</span><kbd>' + k + '</kbd></li>').join('');
+  ['pauseControls', 'howtoKeys', 'helpKeys'].forEach(id => { const el = $(id); if (el) el.innerHTML = rows; });
+  const hint = $('footerHint');
+  if (hint) hint.textContent = (isSimple() ? 'Left click attack' : 'J attack') + '  ·  Right click block  ·  Space dodge  ·  P pause';
+  document.querySelectorAll('#setControls button').forEach(b => b.classList.toggle('active', (b.dataset.controls === 'classic') !== isSimple()));
+}
 const keys = {};
 const touch = { left: false, right: false, jump: false, attack: false, block: false, dash: false };
 let attackQueued = false, heavyQueued = false, dashQueued = false, dodgeQueued = false, jumpQueued = false;
@@ -4356,7 +4484,7 @@ window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (e.repeat) return;
   keys[k] = true; Sound.ensure();
-  if (k === 'j' || k === 'f') {
+  if (k === 'j' || (k === 'f' && !isSimple())) {
     attackQueued = true;
     pendingAttack = (keys['w'] || keys['arrowup']) ? 'overhead' : (keys['s'] || keys['arrowdown']) ? 'low' : 'light';
   }
@@ -4364,10 +4492,10 @@ window.addEventListener('keydown', e => {
     if (keys['s'] || keys['arrowdown']) { attackQueued = true; pendingAttack = 'kick'; }
     else heavyQueued = true;
   }
-  if (k === 'e') { attackQueued = true; pendingAttack = 'kick'; }       // E = guard-break snap kick
-  if (k === 'r') { attackQueued = true; pendingAttack = 'pommel'; }     // R = close-range pommel strike
-  if (k === 'c' && Game.player) Game.player.feint();                    // C = cancel wind-up (feint)
-  if (k === 't' && Game.mode === 'fight' && Game.player) Projectiles.spawnKunai(Game.player); // T = throw kunai
+  if (k === (isSimple() ? 'f' : 'e')) { attackQueued = true; pendingAttack = kickKind(); }  // guard-break kick
+  if (k === 'r' && !isSimple()) { attackQueued = true; pendingAttack = 'pommel'; }     // close-range pommel strike
+  if (k === 'c' && !isSimple() && Game.player) Game.player.feint();                    // cancel wind-up (feint)
+  if ((k === 't' || (k === 'e' && isSimple())) && Game.mode === 'fight' && Game.player) Projectiles.spawnKunai(Game.player);
   if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; } else { dashQueued = true; dashQueueT = QUEUE_LIFE; } }
   if (k === 'w' || k === 'arrowup') jumpQueued = true;
   if (k === ' ') { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; return; }   // space = dodge
@@ -4412,6 +4540,7 @@ if (renderer && renderer.domElement) {
     Sound.ensure();
     if (e.button === 2) { keys['k'] = true; return; }
     if (e.button === 1) { jumpQueued = true; return; }
+    if (e.shiftKey && isSimple()) { heavyQueued = true; return; }
     attackQueued = true; pendingAttack = 'light';
   });
   window.addEventListener('pointerup', e => { if (e.button === 2) keys['k'] = false; });
@@ -4444,7 +4573,10 @@ function readPlayerInput() {
   const right = keys['d'] || keys['arrowright'] || touch.right;
   const block = keys['k'] || keys['g'] || touch.block;
   const down = keys['s'] || keys['arrowdown'] || touch.low;
-  const sprint = !!(keys['shift']) && p.stamina > 12;
+  const dir = left && !right ? -1 : right && !left ? 1 : 0;
+  moveHeld = dir && dir === moveDir && !block && p.canAct() ? moveHeld + 1 / 60 : 0;
+  moveDir = dir;
+  const sprint = (isSimple() ? moveHeld >= SPRINT_AFTER : !!keys['shift']) && p.stamina > 12;
   const fatigueMul = p.stamina < 30 ? (0.72 + 0.28 * (p.stamina / 30)) : 1;
   const speed = (sprint ? 5.1 : 3.4) * fatigueMul;
   p.running = p.canAct() && !p.blocking && p.onGround && sprint && ((left && !right) || (right && !left));
@@ -4542,6 +4674,7 @@ function updateWins() {
 }
 function startMatch() {
   if (MobileGate.up) return;          // the card is a wall, not a suggestion
+  Tutorial.stop();
   Sound.ensure(); Sound.click();
   clearTimeout(roundFightT); clearTimeout(roundNextT);   // no stale round from the last match
   // leave no trace of the last match's finishing-blow slow motion: it used to
@@ -4621,6 +4754,7 @@ function togglePause() {
 
 /* Leave the match and go back to the home screen */
 function exitToHome() {
+  Tutorial.stop();
   Sound.click();
   if (typeof StoryIntro !== 'undefined' && StoryIntro.active) StoryIntro.cleanup();
   clearTimeout(roundFightT); clearTimeout(roundNextT);
@@ -4728,6 +4862,10 @@ $('volSfx').addEventListener('input', e => { Settings.volSfx = +e.target.value; 
 document.querySelectorAll('#setWeather button').forEach(b => b.addEventListener('click', () => {
   Settings.weather = b.dataset.weather; Weather.setMode(Settings.weather); syncSettingsUI(); saveSettings(); Sound.click();
 }));
+$('btnTutorial').addEventListener('click', () => Tutorial.start());
+document.querySelectorAll('#setControls button').forEach(b => b.addEventListener('click', () => {
+  Settings.controls = b.dataset.controls; saveSettings(); renderControls(); if (Tutorial.active) Tutorial.paint(); Sound.click();
+}));
 document.querySelectorAll('#setShake button').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('#setShake button').forEach(x => x.classList.remove('active'));
   b.classList.add('active'); Settings.shake = b.dataset.shake === 'on'; saveSettings(); Sound.click();
@@ -4738,6 +4876,7 @@ function syncSettingsUI() {
   $('volMaster').value = Settings.volMaster; $('volMusic').value = Settings.volMusic; $('volSfx').value = Settings.volSfx;
   document.querySelectorAll('#setWeather button').forEach(b => b.classList.toggle('active', b.dataset.weather === (Settings.weather || 'auto')));
   syncArenaButtons(Settings.arena);
+  renderControls();
 }
 
 /* ---- modes: duel vs training ---- */
@@ -5981,6 +6120,7 @@ function loop(now) {
     readPlayerInput();
     Physics.stepAccumulator(dt, fdt => {
       Game.ai.update(fdt, Game.player);
+      Tutorial.update(fdt);
       Game.player.update(fdt, Game.enemy);
       Game.enemy.update(fdt, Game.player);
       Breakables.update(fdt);
