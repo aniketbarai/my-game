@@ -38,8 +38,9 @@
       <div id="hud" class="hud hidden">
         <div class="fighter-hud left">
           <div class="name">YOU <span id="pWins" class="wins"></span></div>
-          <div class="bar hp"><div id="pHp" class="fill"></div><div class="ghost" id="pHpGhost"></div></div>
+          <div class="bar hp"><div id="pHp" class="fill"></div><div class="ghost" id="pHpGhost"></div><span class="hp-num" id="pHpNum">100 / 100</span></div>
           <div class="bar stamina"><div id="pSt" class="fill"></div></div>
+          <div class="bar focus" id="focusBar" title="Focus: press E when full"><div id="focusFill" class="fill"></div></div>
         </div>
         <div class="timer-box">
           <div id="timer">60</div>
@@ -47,7 +48,7 @@
         </div>
         <div class="fighter-hud right">
           <div class="name"><span id="eWins" class="wins"></span> <span id="enemyName">RONIN</span></div>
-          <div class="bar hp"><div id="eHp" class="fill"></div><div class="ghost" id="eHpGhost"></div></div>
+          <div class="bar hp"><div id="eHp" class="fill"></div><div class="ghost" id="eHpGhost"></div><span class="hp-num" id="eHpNum">100 / 100</span></div>
           <div class="bar stamina"><div id="eSt" class="fill"></div></div>
         </div>
       </div>
@@ -82,6 +83,7 @@
             <span class="diff-label">Mode</span>
             <div class="difficulty" id="modes">
               <button id="btnModeDuel" class="diff-btn active">Duel</button>
+              <button id="btnModeSurvival" class="diff-btn">Survival</button>
               <button id="btnModeTraining" class="diff-btn">Training</button>
             </div>
           </div>
@@ -163,6 +165,10 @@
         <div class="panel small">
           <h2>How to Play</h2>
           <ul class="help-list">
+            <li><b>Mouse:</b> left click attacks, hold right click to block</li>
+            <li><b>Space</b> jumps · <b>Shift</b> dashes (S+Shift dodges)</li>
+            <li><b>Blade Focus:</b> fill the gold bar with hits and parries, then press <b>E</b> for stronger, guard-breaking cuts</li>
+            <li><b>Survival:</b> beat challengers one after another; you recover 30 HP between fights</li>
             <li><b>Move:</b> A / D or Arrow keys &nbsp;•&nbsp; <b>Jump:</b> W / ↑</li>
             <li><b>Light chain:</b> J — three cuts in a row, each one different</li>
             <li><b>Heavy:</b> U — slow, breaks guards</li>
@@ -228,10 +234,11 @@
         <button class="tc-btn heavy" data-key="heavy">💥</button>
         <button class="tc-btn block" data-key="block">🛡️</button>
         <button class="tc-btn dash" data-key="dash">💨</button>
+        <button class="tc-btn focus" data-key="focus">✨</button>
       </div>
     </div>
 
-    <p class="footer-hint">J light chain &nbsp;·&nbsp; U heavy &nbsp;·&nbsp; W+J overhead &nbsp;·&nbsp; S+J low sweep &nbsp;·&nbsp; K block (S+K low guard) &nbsp;·&nbsp; L dash &nbsp;·&nbsp; S+L dodge &nbsp;·&nbsp; P pause</p>
+    <p class="footer-hint">A/D move &nbsp;·&nbsp; Left click or J attack &nbsp;·&nbsp; Right click or K block &nbsp;·&nbsp; Space jump &nbsp;·&nbsp; Shift dash &nbsp;·&nbsp; E focus</p>
   </main>
 </div>
 

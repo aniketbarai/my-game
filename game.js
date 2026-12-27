@@ -309,6 +309,7 @@ function setArena(key) {
     m.color.setHex(a.sky).convertSRGBToLinear();
   }
   if (L && L.halo) L.halo.visible = arena !== 'day';
+  if (scene.userData.stars) scene.userData.stars.visible = scene.userData.flies.visible = arena === 'night';
   if (renderer) renderer.toneMappingExposure = a.exposure;
   refreshEnvironment();
   return arena;
@@ -554,6 +555,37 @@ function bannerTexture() {
   return t;
 }
 
+/* swaying grass round the arena, plus stars and fireflies that come out at night */
+function buildAmbientLife() {
+  const blade = new THREE.ConeGeometry(0.018, 0.3, 3); blade.translate(0, 0.15, 0);
+  const N = 1400, d = new THREE.Object3D();
+  if (THREE.InstancedMesh) {
+    const grass = new THREE.InstancedMesh(blade, new THREE.MeshStandardMaterial({ color: 0x6d8b3c, roughness: 0.95 }), N);
+    let cx = 0, cz = 0;
+    for (let i = 0; i < N; i++) {
+      if (i % 10 === 0) {                                  // clumps, kept off the fighting lane
+        const side = i % 20 ? 1 : -1;
+        cx = side * rand(2.5, 18); cz = Math.random() < 0.5 ? rand(-13, -3.6) : rand(2.8, 5);
+      }
+      d.position.set(cx + rand(-0.25, 0.25), 0, cz + rand(-0.2, 0.2));
+      d.rotation.set(rand(-0.35, 0.35), rand(0, 3), rand(-0.35, 0.35));
+      d.scale.setScalar(rand(0.5, 1.2)); d.updateMatrix();
+      grass.setMatrixAt(i, d.matrix);
+    }
+    grass.receiveShadow = true; scene.add(grass);
+  }
+  const cloud = (count, size, color, pick) => {
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) pos.set(pick(), i * 3);
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color, size, map: dotTexture(), transparent: true,
+      depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    pts.frustumCulled = false; pts.visible = false; scene.add(pts);
+    return pts;
+  };
+  scene.userData.stars = cloud(260, 0.55, 0xdfe8ff, () => [rand(-90, 90), rand(8, 55), rand(-95, -85)]);
+  scene.userData.flies = cloud(45, 0.09, 0xd9ff6b, () => [rand(-12, 12), rand(0.3, 2.4), rand(-7, -1.5)]);
+}
 function buildWorld() {
   /* ================= materials ================= */
   const woodM = new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0x9a6a45, roughness: 0.9 });
@@ -657,6 +689,9 @@ function buildWorld() {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 60),
     new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  if (renderer.capabilities && renderer.capabilities.getMaxAnisotropy)     // keeps the gravel crisp at low angles
+    ground.material.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  buildAmbientLife();
   scene.userData.ground = ground;
   scene.userData.wind = scene.userData.wind || [];      // anything that bends in the wind
 
@@ -868,7 +903,7 @@ function initParticles() {
   for (let i = 0; i < MAXP; i++) { pPos[i * 3 + 1] = -999; parts.push({ alive: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 1, blood: true }); }
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
   pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
-  const pts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.08, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }));
+  const pts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.075, map: dotTexture(), alphaTest: 0.2, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }));
   pts.frustumCulled = false; scene.add(pts);
 }
 let particleSkip = 0;
@@ -1601,7 +1636,7 @@ function buildFighter(colors) {
   rig.shL = armL.sh; rig.elL = armL.el; rig.handL = armL.hand;
 
   /* ---------------- katana ---------------- */
-  const sword = new THREE.Group(); armR.hand.add(sword); rig.sword = sword;
+  const sword = new THREE.Group(); armR.hand.add(sword); rig.sword = sword; rig.handRHome = armR.hand;
   const tsuka = mk(new THREE.CylinderGeometry(0.016, 0.017, 0.24, 12), mat(0x14161a, 0.9));
   tsuka.rotation.z = Math.PI / 2; tsuka.position.x = -0.01; sword.add(tsuka);
   for (let i = 0; i < 6; i++) {
@@ -1778,6 +1813,19 @@ function newSprings() {
     cloth: { x: 0, v: 0 }, drapeR: { x: 0, v: 0 }, drapeL: { x: 0, v: 0 }, fall: { x: 0, v: 0 } };
 }
 
+/* a number that floats up from the wound, so every hit reads */
+function popDamage(x, y, amount, kind) {
+  if (!webglOK || typeof document.createElement !== 'function') return;
+  const stage = $('stage'); if (!stage || !stage.appendChild) return;
+  const v = new THREE.Vector3(x, y, 0).project(camera);
+  const el = document.createElement('div');
+  el.className = 'dmg ' + (kind || '');
+  el.textContent = '-' + Math.max(1, Math.round(amount));
+  el.style.left = ((v.x + 1) * 50) + '%'; el.style.top = ((1 - v.y) * 50) + '%';
+  stage.appendChild(el);
+  setTimeout(() => el.remove && el.remove(), 900);
+}
+
 class Fighter {
   constructor(x, facing, colors, name) {
     this.x = x; this.y = 0; this.vx = 0; this.vy = 0; this.facing = facing;
@@ -1794,7 +1842,7 @@ class Fighter {
     this.counterT = 0; this.exhaustT = 0; this.stepPhase = 0;
     this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0;
     this.drawT = 0; this.eyeYaw = 0; this.eyePitch = 0;
-    this.mv = 0; this.sp = newSprings();
+    this.mv = 0; this.sp = newSprings(); this.focus = 0; this.focusT = 0;
     this.prevTip = new THREE.Vector3(); this.curTip = new THREE.Vector3();
     this.curHilt = new THREE.Vector3(); this.trailPts = [];
     this.bladeVel = new THREE.Vector3(); this.bladeSpeed = 0; this.tipInit = false;
@@ -1838,7 +1886,7 @@ class Fighter {
     this.landT = 0; this.flashT = 0; this.atk = null; this.comboStep = 0; this.buffer = null; this.bufferT = 0;
     this.staggerT = 0; this.dodgeT = 0; this.invulnT = 0; this.counterT = 0; this.exhaustT = 0;
     this.gaitPhase = 0; this.lastFacing = facing; this.turnT = 0; this.drawT = 0;
-    this.mv = 0; this.sp = newSprings();
+    this.mv = 0; this.sp = newSprings(); this.focus = 0; this.focusT = 0;
     this.trailPts.length = 0; this.bladeSpeed = 0; this.tipInit = false; this.bladeVel.set(0, 0, 0);
     this.zone = null;
     returnSword(this.rig);
@@ -1853,7 +1901,7 @@ class Fighter {
   /* queue an attack; a second press during a swing chains the next cut */
   queueAttack(kind) {
     this.buffer = kind || 'light';
-    this.bufferT = 0.26;                 // forgiving window, like a real fighting game
+    this.bufferT = 0.36;                 // forgiving window, like a real fighting game
     const ok = this.startAttack(this.buffer);
     if (ok) { this.buffer = null; this.bufferT = 0; }
     return ok;
@@ -1882,6 +1930,11 @@ class Fighter {
     if (spec.pose === 'heavy') this.vx = this.facing * 1.4;
     else if (spec.pose === 'low') this.vx = this.facing * 3.2;
     else if (spec.pose === 'overhead') this.vx = this.facing * 1.0;
+    // aim assist for the player: step into range so a near miss connects
+    if (this === Game.player && spec.pose.indexOf('light') === 0 && this.onGround) {
+      const gap = (Game.enemy.x - this.x) * this.facing;
+      if (gap > 1.15 && gap < 2.1) this.vx = this.facing * Math.min(2.6, (gap - 1.05) * 5);
+    }
     Sound.swing(spec.key);
     return true;
   }
@@ -1928,6 +1981,14 @@ class Fighter {
       this.blocking = false;
       if (this.state === 'block') this.state = 'idle';
     }
+  }
+  gainFocus(n) { if (this.focusT <= 0) this.focus = Math.min(100, this.focus + n); }
+  /* spend a full meter: six seconds of stronger, guard-breaking cuts */
+  startFocus() {
+    if (this.dead || this.focus < 100) return false;
+    this.focus = 0; this.focusT = 6; this.stamina = 100;
+    showCombo('BLADE FOCUS!', '#fbbf24'); Sound.counter();
+    return true;
   }
   woundPos(out) { if (this.rig) this.rig.wound.getWorldPosition(out); else out.set(this.x, 1.2, 0); return out; }
 
@@ -1991,7 +2052,7 @@ class Fighter {
     const height = atk.height || 'mid';
     // high guard stops high + mid; low guard stops low + mid
     const guardMatch = this.guard === 'high' ? height !== 'low' : height !== 'high';
-    const parried = this.blocking && guardMatch && (Game.time - this.blockStart) < 0.18;
+    const parried = this.blocking && guardMatch && (Game.time - this.blockStart) < 0.23;
 
     if (this.blocking && guardMatch && this.stamina > 0) {
       this.stamina = Math.max(0, this.stamina - (atk.guardBreak ? 42 : 15));
@@ -2014,7 +2075,7 @@ class Fighter {
         attacker.state = 'stagger'; attacker.stateT = 0; attacker.staggerT = 0.5;
         attacker.vx = attacker.facing * -2.0; attacker.atk = null; attacker.blocking = false;
         Game.shake(0.07); Game.hitstop(0.11);
-        this.counterT = 1.1;
+        this.counterT = 1.1; this.gainFocus(35);
         Game.stats.parries++;
         showCombo('PERFECT PARRY — COUNTER!', '#fbbf24');
         return { result: 'parry', dmg: 0 };
@@ -2089,6 +2150,7 @@ class Fighter {
     this.invulnT = Math.max(0, this.invulnT - dt);
     this.counterT = Math.max(0, this.counterT - dt);
     this.exhaustT = Math.max(0, this.exhaustT - dt);
+    this.focusT = Math.max(0, this.focusT - dt);
     this.comboT -= dt; if (this.comboT <= 0) this.combo = 0;
 
     const regen = this.exhaustT > 0 ? 26 : (this.blocking ? 7 : (this.state === 'attack' ? 4 : (this.state === 'walk' ? 15 : 20)));
@@ -2131,14 +2193,17 @@ class Fighter {
           if (power > 0) {
             this.hasHit = true;
             const countering = this.counterT > 0;
-            const dmg = rand(a.dmg[0], a.dmg[1]) * (countering ? 1.6 : 1) * power;
+            const focused = this.focusT > 0;
+            const dmg = rand(a.dmg[0], a.dmg[1]) * (countering ? 1.6 : 1) * (focused ? 1.5 : 1) * power;
             const hitInfo = Object.assign({}, a, {
               zone: contact.zone, tip: contact.tipF, speed: spd, contactY: contact.y,
               dirX: Math.sign(this.bladeVel.x) || this.facing
             });
-            if (countering) Object.assign(hitInfo, { guardBreak: true, poise: 3 });
+            if (countering || focused) Object.assign(hitInfo, { guardBreak: true, poise: 3 });
             else if (contact.zone === 'head') hitInfo.poise = Math.max(hitInfo.poise || 1, 2);
             const r = opp.takeHit(dmg, this, hitInfo);
+            if (r.dmg >= 1) popDamage(opp.x, contact.y + 0.25, r.dmg, r.result === 'blocked' ? 'blocked' : (focused || countering || contact.zone === 'head') ? 'big' : '');
+            if (r.result === 'hit') this.gainFocus(18);
             if (r.result === 'hit') {
               Game.stats.hits++;
               if (contact.zone === 'head' && !countering) showCombo('HEAD CUT', '#f43f5e');
@@ -2431,7 +2496,7 @@ if (webglOK) {
 /* ================= Input ================= */
 const keys = {};
 const touch = { left: false, right: false, jump: false, attack: false, block: false, dash: false };
-let attackQueued = false, heavyQueued = false, dashQueued = false, dodgeQueued = false, jumpQueued = false;
+let attackQueued = false, heavyQueued = false, dashQueued = false, dodgeQueued = false, jumpQueued = false, focusQueued = false;
 let pendingAttack = 'light';
 let jumpHold = 0;
 window.addEventListener('keydown', e => {
@@ -2445,7 +2510,9 @@ window.addEventListener('keydown', e => {
   }
   if (k === 'u' || k === 'i') heavyQueued = true;
   if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) dodgeQueued = true; else dashQueued = true; }
-  if (k === 'w' || k === 'arrowup') jumpQueued = true;
+  if (k === 'w' || k === 'arrowup' || k === ' ') jumpQueued = true;
+  if (k === 'shift') { if (keys['s'] || keys['arrowdown']) dodgeQueued = true; else dashQueued = true; }
+  if (k === 'e' || k === 'q') focusQueued = true;
   if (k === 'escape') {
     if (!$('settings').classList.contains('hidden')) { closeSettings(); return; }
     if (!$('exitConfirm').classList.contains('hidden')) {
@@ -2461,12 +2528,23 @@ window.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+/* mouse: left click attacks, hold right click to block */
+canvas.addEventListener('mousedown', e => {
+  if (Game.mode !== 'fight' || paused) return;
+  Sound.ensure();
+  if (e.button === 0) { attackQueued = true; pendingAttack = keys['w'] ? 'overhead' : keys['s'] ? 'low' : 'light'; }
+  if (e.button === 2) keys['mouseblock'] = true;
+});
+window.addEventListener('mouseup', e => { if (e.button === 2) keys['mouseblock'] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 document.querySelectorAll('.tc-btn').forEach(btn => {
   const key = btn.dataset.key;
   const on = e => { e.preventDefault(); Sound.ensure(); touch[key] = true;
     if (key === 'attack') { attackQueued = true; pendingAttack = 'light'; }
     if (key === 'heavy') heavyQueued = true;
     if (key === 'dash') dashQueued = true;
+    if (key === 'focus') focusQueued = true;
     if (key === 'jump') jumpQueued = true; };
   const off = e => { e.preventDefault(); touch[key] = false; };
   btn.addEventListener('pointerdown', on); btn.addEventListener('pointerup', off);
@@ -2477,7 +2555,7 @@ function readPlayerInput() {
   if (Game.mode !== 'fight' || p.dead) { p.vx = 0; p.setBlock(false); return; }
   const left = keys['a'] || keys['arrowleft'] || touch.left;
   const right = keys['d'] || keys['arrowright'] || touch.right;
-  const block = keys['k'] || keys['g'] || touch.block;
+  const block = keys['k'] || keys['g'] || keys['mouseblock'] || touch.block;
   const speed = 3.4;
   if (p.canAct() && !p.blocking) {
     if (left && !right) { p.vx = -speed; p.state = p.onGround ? 'walk' : p.state; }
@@ -2490,6 +2568,7 @@ function readPlayerInput() {
     if (p.jump()) { jumpQueued = false; jumpHold = 0; }
     else { jumpHold += 1 / 60; if (jumpHold > 0.16) { jumpQueued = false; jumpHold = 0; } }  // stale presses expire
   } else jumpHold = 0;
+  if (focusQueued) { p.startFocus(); focusQueued = false; }
   if (attackQueued) { p.queueAttack(pendingAttack); attackQueued = false; pendingAttack = 'light'; }
   if (heavyQueued) { p.queueAttack('heavy'); heavyQueued = false; }
   if (dodgeQueued) { if (p.startDodge()) dodgeQueued = false; }
@@ -2516,7 +2595,8 @@ function updateWins() {
 }
 function startMatch() {
   Sound.ensure(); Sound.click();
-  Game.pWins = 0; Game.eWins = 0; Game.round = 1; Game.stats = { hits: 0, parries: 0 };
+  Game.matchId = (Game.matchId || 0) + 1; Game.streak = 0;
+  Game.pWins = 0; Game.eWins = 0; Game.round = 1; Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0 };
   Game.ai = new AI(Game.enemy, Game.diff);
   $('enemyName').textContent = DIFFS[Game.diff].name;
   clearSplat();
@@ -2526,12 +2606,15 @@ function startMatch() {
   Game.ai.dummy = !!Game.training;
   updateWins(); startRound();
 }
+/* a delayed round step belongs to the match that scheduled it */
+function later(fn, ms) { const id = Game.matchId; setTimeout(() => { if (id === Game.matchId) fn(); }, ms); }
 function startRound() {
+  clearSplat();
   Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
   Game.timer = 60; Game.timerAcc = 0; Game.mode = 'intro'; Game.fighting = false;
   $('roundLabel').textContent = 'ROUND ' + Game.round;
   announce('ROUND ' + Game.round, '', 1000);
-  setTimeout(() => { if (Game.mode === 'intro') { announce('FIGHT!', '', 700); Game.mode = 'fight'; Game.fighting = true; } }, 1100);
+  later(() => { if (Game.mode === 'intro') { announce('FIGHT!', '', 700); Game.mode = 'fight'; Game.fighting = true; } }, 1100);
 }
 function endRound(winner) {
   Game.mode = 'roundEnd'; Game.fighting = false;
@@ -2539,9 +2622,14 @@ function endRound(winner) {
   updateWins();
   const ko = Game.player.dead || Game.enemy.dead;
   const say = () => announce(winner === 'player' ? 'ROUND WON!' : 'ROUND LOST', winner === 'player' ? '' : 'ko', 1400);
-  if (ko) setTimeout(() => { if (Game.mode === 'roundEnd') say(); }, 2200); else say();
-  setTimeout(() => {
-    if (Game.pWins >= 2 || Game.eWins >= 2) endMatch();
+  if (ko) later(() => { if (Game.mode === 'roundEnd') say(); }, 2200); else say();
+  later(() => {
+    if (Game.survival && winner === 'player') {          // next challenger, wounds carry over
+      const hp = Math.min(Game.player.maxHp, Game.player.hp + 30);
+      Game.streak++; Game.round++; Game.pWins = 0; updateWins(); startRound();
+      Game.player.hp = hp;
+    }
+    else if (Game.survival || Game.pWins >= 2 || Game.eWins >= 2) endMatch();
     else { Game.round++; startRound(); }
   }, ko ? 3600 : 1900);
 }
@@ -2550,7 +2638,7 @@ function endMatch() {
   if (Game.training) { startRound(); return; }
   const won = Game.pWins >= 2;
   const rec = store.get('bladeDuel', { w: 0, l: 0 });
-  if (won) rec.w++; else rec.l++; store.set('bladeDuel', rec);
+  if (!Game.survival) { if (won) rec.w++; else rec.l++; store.set('bladeDuel', rec); }
   $('goBadge').textContent = 'MATCH RESULT';
   $('goTitle').innerHTML = won ? 'VICTORY' : 'DEFEAT';
   $('goTitle').style.color = won ? '#22d3ee' : '#f43f5e';
@@ -2563,6 +2651,13 @@ function endMatch() {
     `<div><b>${Game.stats.maxCombo}</b><span>BEST COMBO</span></div>` +
     `<div><b>${rec.w}W / ${rec.l}L</b><span>CAREER</span></div>`;
   over.classList.remove('hidden');
+  if (Game.survival) {
+    const best = Math.max(Game.streak, store.get('bladeSurvival', 0));
+    store.set('bladeSurvival', best);
+    $('goBadge').textContent = 'SURVIVAL';
+    $('goTitle').innerHTML = Game.streak + ' DEFEATED';
+    $('goSub').textContent = 'Best run: ' + best;
+  }
   if (won) Sound.victory(); else Sound.defeat();
   $('btnExit').classList.add('hidden');
   paused = false;
@@ -2577,10 +2672,11 @@ function togglePause() {
 /* Leave the match and go back to the home screen */
 function exitToHome() {
   Sound.click();
+  Game.matchId = (Game.matchId || 0) + 1;
   paused = false;
   Game.mode = 'menu'; Game.fighting = false;
   Game.pWins = 0; Game.eWins = 0; Game.round = 1; Game.timer = 60; Game.timerAcc = 0;
-  Game.stats = { hits: 0, parries: 0 };
+  Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0 };
   Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
   Game.ai = new AI(Game.enemy, Game.diff);
   clearSplat();
@@ -2609,8 +2705,8 @@ function askExit() {
 }
 
 /* ================= UI wiring ================= */
-document.querySelectorAll('.diff-btn').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('.diff-btn').forEach(x => x.classList.remove('active'));
+document.querySelectorAll('#difficulty .diff-btn').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#difficulty .diff-btn').forEach(x => x.classList.remove('active'));
   b.classList.add('active'); Game.diff = b.dataset.diff; Sound.ensure(); Sound.click();
 }));
 $('btnFight').addEventListener('click', startMatch);
@@ -2658,15 +2754,17 @@ function syncSettingsUI() {
 }
 
 /* ---- modes: duel vs training ---- */
-function setMode(training) {
-  Game.training = !!training;
-  $('btnModeDuel').classList.toggle('active', !training);
+function setMode(training, survival) {
+  Game.training = !!training; Game.survival = !!survival;
+  $('btnModeDuel').classList.toggle('active', !training && !survival);
+  $('btnModeSurvival').classList.toggle('active', !!survival);
   $('btnModeTraining').classList.toggle('active', !!training);
   if (Game.ai) Game.ai.dummy = !!training;
   Sound.click();
 }
 $('btnModeDuel').addEventListener('click', () => setMode(false));
 $('btnModeTraining').addEventListener('click', () => setMode(true));
+$('btnModeSurvival').addEventListener('click', () => setMode(false, true));
 $('btnExit').addEventListener('click', askExit);
 $('btnPauseExit').addEventListener('click', askExit);
 $('btnExitYes').addEventListener('click', exitToHome);
@@ -2818,9 +2916,9 @@ function dropSword(f, down, dt) {
   }
 }
 function returnSword(r) {
-  if (!r || !r.drop) return;
-  r.handR.add(r.sword);
-  r.sword.position.copy(r.drop.pos); r.sword.quaternion.copy(r.drop.quat);
+  if (!r || !r.sword) return;
+  r.handRHome.add(r.sword);                    // unconditional: every round starts armed
+  r.sword.position.set(0, 0, 0); r.sword.rotation.set(0, 0, SWING_NEUTRAL.wrist); r.sword.scale.set(1, 1, 1);
   r.drop = null;
 }
 
@@ -2845,6 +2943,7 @@ function updateTrail(f, dt) {
   tr.geo.setDrawRange(0, (n - 1) * 6);
   tr.mesh.visible = true;
   tr.mat.opacity = 0.1 + 0.3 * Math.min(1, n / 10);
+  tr.mat.color.setHex(f.focusT > 0 ? 0xffb020 : 0xcfe9ff);
 }
 
 /* the trail follows whichever blade is actually on screen */
@@ -3239,6 +3338,10 @@ function updateHUD() {
   if (eBar) eBar.classList.toggle('low', e.hp / e.maxHp < 0.3);
   $('pSt').style.width = p.stamina + '%';
   $('eSt').style.width = e.stamina + '%';
+  $('pHpNum').textContent = Math.ceil(p.hp) + ' / ' + p.maxHp;
+  $('eHpNum').textContent = Math.ceil(e.hp) + ' / ' + e.maxHp;
+  $('focusFill').style.width = (p.focusT > 0 ? p.focusT / 6 * 100 : p.focus) + '%';
+  $('focusBar').classList.toggle('ready', p.focus >= 100 || p.focusT > 0);
   const timerEl = $('timer');
   timerEl.textContent = Game.training ? '∞' : Math.ceil(Game.timer);
   timerEl.classList.toggle('low', !Game.training && Game.timer <= 10 && Game.mode === 'fight');
@@ -3304,6 +3407,8 @@ function loop(now) {
   updateParticles(dt);
   updatePetals(now, dt);
   updateEmbers(dt, now);
+  const flies = scene.userData.flies;
+  if (flies && flies.visible) { flies.position.set(Math.sin(now * 0.0004) * 0.6, Math.sin(now * 0.0011) * 0.15, 0); }
   Weather.update(dt, now);
 
   // Home page / match over: slow cinematic drift across the dojo

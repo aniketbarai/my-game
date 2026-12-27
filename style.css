@@ -295,3 +295,17 @@ button:focus-visible,.diff-btn:focus-visible{outline:2px solid var(--cyan);outli
 .asset-status { font-size: 12px; letter-spacing: .04em; color: #cbd5e1; text-align: right; max-width: 60%; line-height: 1.35; }
 .asset-status.warn { color: #fbbf24; }
 .asset-status.ok { color: #34d399; }
+
+/* health numbers, focus meter, floating damage */
+.bar.hp{height:22px;}
+.hp-num{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;
+  font-family:'Orbitron',sans-serif;font-size:12px;font-weight:900;color:#fff;text-shadow:0 0 3px #000,0 1px 2px #000,0 0 6px #000;}
+.bar.focus{height:6px;width:60%;}
+.bar.focus .fill{width:0;background:#fde047;}
+.bar.focus.ready{box-shadow:0 0 12px #fbbf24;}
+.dmg{position:absolute;z-index:3;pointer-events:none;transform:translate(-50%,-50%);font:900 24px 'Orbitron',sans-serif;
+  color:#fff;text-shadow:0 0 4px #000,0 2px 6px #000;animation:dmgUp .9s ease-out forwards;}
+.dmg.big{font-size:34px;color:#fbbf24;}
+.dmg.blocked{font-size:16px;color:#cbd5e1;}
+@keyframes dmgUp{0%{opacity:0;margin-top:8px}15%{opacity:1}100%{opacity:0;margin-top:-56px}}
+@media (max-width:640px){.tc-btn{width:48px;height:48px;font-size:19px;}.touch-controls{padding:0 8px;}.touch-controls .tc-group{gap:5px;}}
