@@ -174,17 +174,7 @@
           <div class="howto-body">
             <p class="howto-aim">Knock out the ronin. Win <b>2 rounds</b> to take the match.</p>
 
-            <ul class="howto-list howto-keys">
-              <li><span class="howto-k"><kbd>A</kbd><kbd>D</kbd><kbd>S</kbd></span><span>Move · Crouch (ducks highs)</span></li>
-              <li><span class="howto-k"><kbd>J</kbd></span><span>Attack · tap again to combo</span></li>
-              <li><span class="howto-k"><kbd>U</kbd></span><span>Strong attack · breaks a block</span></li>
-              <li><span class="howto-k"><kbd>K</kbd></span><span>Hold to block · tap to parry</span></li>
-              <li><span class="howto-k"><kbd>L</kbd></span><span>Dash · <kbd>Space</kbd> to dodge</span></li>
-              <li><span class="howto-k"><kbd>E</kbd><kbd>R</kbd></span><span>Kick (breaks guard) · Pommel</span></li>
-              <li><span class="howto-k"><kbd>C</kbd><kbd>T</kbd></span><span>Feint cancel · Throw kunai</span></li>
-              <li><span class="howto-k"><kbd>Q</kbd></span><span>Slow motion</span></li>
-              <li><span class="howto-k"><kbd class="k-wide">Mouse</kbd></span><span>Click attacks · hold right blocks</span></li>
-            </ul>
+            <ul id="howtoKeys" class="howto-list howto-keys controls-list"></ul>
 
             <ul class="howto-list howto-touch">
               <li><span class="howto-k"><span class="howto-glyph">◀▶</span></span><span>Move · <span class="howto-glyph">▲</span> jump</span></li>
@@ -255,6 +245,14 @@
           </div>
 
           <div class="set-row">
+            <span class="set-label">Controls</span>
+            <div class="seg" id="setControls">
+              <button data-controls="simple" class="active">SIMPLE</button>
+              <button data-controls="classic">CLASSIC</button>
+            </div>
+          </div>
+
+          <div class="set-row">
             <span class="set-label">Camera shake</span>
             <div class="seg" id="setShake">
               <button data-shake="on" class="active">ON</button>
@@ -274,15 +272,8 @@
       <div id="help" class="overlay hidden">
         <div class="panel small">
           <h2>How to Play</h2>
+          <ul id="helpKeys" class="controls-list"></ul>
           <ul class="help-list">
-            <li><b>Move:</b> A / D or Arrow keys &nbsp;•&nbsp; <b>Jump:</b> W / ↑</li>
-            <li><b>Light chain:</b> J — three cuts in a row, each one different</li>
-            <li><b>Heavy:</b> U — slow, breaks guards</li>
-            <li><b>High / low:</b> W+J overhead (beats a low guard) · S+J sweep (beats a high guard)</li>
-            <li><b>Block:</b> hold K — tap it just before impact for a <b>perfect parry</b>, then counter</li>
-            <li><b>Dash:</b> L · double-tap A/D to lunge that way · <b>Dodge:</b> S+L or Space</li>
-            <li><b>Slow motion (Focus):</b> Q — the world drops to 42% speed for 2.4 s. Costs stamina, 11 s cooldown.</li>
-            <li><b>Mouse:</b> left click cuts, hold right click to guard.</li>
             <li>Running out of stamina leaves you <b>exhausted</b> and unable to guard</li>
             <li>Watch your <span class="stamina-dot"></span> stamina — attacks &amp; blocks drain it. Empty = exhausted!</li>
             <li>First to win <b>2 rounds</b> takes the match. Timer KO goes to higher HP.</li>
@@ -313,6 +304,7 @@
           <h2 class="pause-title">PAUSED</h2>
           <p class="tagline" id="pauseSub">The dojo waits. Press P to resume.</p>
           <button id="btnResume" class="btn-primary">▶ &nbsp;RESUME</button>
+          <ul id="pauseControls" class="controls-list pause-controls" aria-label="Controls"></ul>
           <button id="btnPauseExit" class="btn-ghost btn-danger">✕ &nbsp;EXIT TO HOME</button>
           <p class="pause-hint"><kbd>Esc</kbd> pause &nbsp;·&nbsp; <kbd>P</kbd> pause &nbsp;·&nbsp; <kbd>Enter</kbd> start</p>
         </div>
@@ -370,7 +362,7 @@
       </div>
     </div>
 
-    <p class="footer-hint">J light chain &nbsp;·&nbsp; U heavy &nbsp;·&nbsp; W+J overhead &nbsp;·&nbsp; S+J low sweep &nbsp;·&nbsp; K block (S+K low guard) &nbsp;·&nbsp; L dash &nbsp;·&nbsp; S+L dodge &nbsp;·&nbsp; P pause</p>
+    <p class="footer-hint" id="footerHint"></p>
   </main>
 </div>
 

@@ -424,13 +424,14 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   check('the home screen carries a how-to-play card',
     /<details class="howto"[^>]*id="howtoCard"/.test(home) && home.includes('How to play'));
 
-  // never teach a key the game does not bind
+  // never teach a key the game does not bind (the card's list is filled by renderControls)
   const bindings = {
     A: "keys['a']", D: "keys['d']", J: "k === 'j'", U: "k === 'u'",
-    K: "keys['k']", L: "k === 'l'", Q: "k === 'q'"
+    K: "keys['k']", Q: "k === 'q'"
   };
-  const unverified = Object.keys(bindings).filter(k => !js.includes(bindings[k]) || !home.includes('<kbd>' + k + '</kbd>'));
-  check('every key the card teaches is really bound in the game', unverified.length === 0,
+  const taught = fakeEl('howtoKeys').innerHTML;
+  const unverified = Object.keys(bindings).filter(k => !js.includes(bindings[k]) || !new RegExp('<kbd>[^<]*\\b' + k + '\\b').test(taught));
+  check('every key the card teaches is really bound in the game', home.includes('id="howtoKeys"') && unverified.length === 0,
     unverified.length ? 'unverified: ' + unverified.join(' ') : Object.keys(bindings).length + ' keys verified');
 
   check('the card is anchored to the bottom-right corner',
@@ -2037,3 +2038,18 @@ T.Game.ai.update = aiStep;
 }
 
 console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TESTS PASSED');
+
+/* control layouts */
+{
+  const T = global.__T, assert = require('assert');
+  const press = k => { global.__key('keydown', k); const q = T.queues().pendingAttack; global.__key('keyup', k); return q; };
+  T.Settings.controls = 'classic';
+  assert.strictEqual(press('e'), 'kick');
+  T.Settings.controls = 'simple';
+  T.startMatch();
+  T.Game.player.x = -2; T.Game.enemy.x = 2;
+  assert.strictEqual(press('f'), 'kick');
+  T.Game.player.x = 0; T.Game.enemy.x = 0.6;
+  assert.strictEqual(press('f'), 'pommel');
+  console.log('PASS  simple and classic layouts map the kick button correctly');
+}

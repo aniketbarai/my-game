@@ -376,7 +376,7 @@ const $ = id => document.getElementById(id);
 let bloodOn = true;
 
 /* ================= settings ================= */
-const Settings = { quality: 'medium', arena: 'sunset', shake: true, volMaster: 90, volMusic: 50, volSfx: 90, weather: 'auto' };
+const Settings = { quality: 'medium', arena: 'sunset', shake: true, volMaster: 90, volMusic: 50, volSfx: 90, weather: 'auto', controls: 'simple' };
 function loadSettings() {
   const s = store.get('bladeSettings', null);
   if (s && typeof s === 'object') Object.assign(Settings, s);
@@ -4345,6 +4345,41 @@ if (webglOK) {
 }
 
 /* ================= Input ================= */
+/* Two layouts: 'simple' (WASD + mouse) and 'classic' (the original keys).
+   J / U / K / L keep working in both. */
+const SPRINT_AFTER = 1.0;      // simple: seconds of holding a direction before sprinting
+const POMMEL_RANGE = 0.85;     // simple: this close, the kick button strikes with the pommel
+let moveHeld = 0, moveDir = 0;
+const isSimple = () => Settings.controls !== 'classic';
+function kickKind() {
+  const p = Game.player, e = Game.enemy;
+  return isSimple() && p && e && Math.abs(e.x - p.x) < POMMEL_RANGE ? 'pommel' : 'kick';
+}
+/* one list drives the pause menu, the home card, the full guide and the bottom hint */
+function controlList() {
+  const s = isSimple();
+  return [
+    ['Move / jump / crouch', 'A D / W / S'],
+    ['Attack', s ? 'Left click or J' : 'J, F or left click'],
+    ['Heavy attack', s ? 'Shift + click or U' : 'U'],
+    ['Overhead / low sweep', 'W + J / S + J'],
+    ['Block (tap to parry)', 'Right click or K'],
+    ['Dodge', 'Space'],
+    ['Dash', 'Double-tap A or D'],
+    ['Sprint', s ? 'Keep holding A or D' : 'Shift'],
+    ['Kick', s ? 'F (pommel up close)' : 'E'],
+    ['Pommel / feint', s ? null : 'R / C'],
+    ['Throw kunai', s ? 'E' : 'T'],
+    ['Slow motion', 'Q']
+  ].filter(r => r[1]);
+}
+function renderControls() {
+  const rows = controlList().map(([a, k]) => '<li><span>' + a + '</span><kbd>' + k + '</kbd></li>').join('');
+  ['pauseControls', 'howtoKeys', 'helpKeys'].forEach(id => { const el = $(id); if (el) el.innerHTML = rows; });
+  const hint = $('footerHint');
+  if (hint) hint.textContent = (isSimple() ? 'Left click attack' : 'J attack') + '  ·  Right click block  ·  Space dodge  ·  P pause';
+  document.querySelectorAll('#setControls button').forEach(b => b.classList.toggle('active', (b.dataset.controls === 'classic') !== isSimple()));
+}
 const keys = {};
 const touch = { left: false, right: false, jump: false, attack: false, block: false, dash: false };
 let attackQueued = false, heavyQueued = false, dashQueued = false, dodgeQueued = false, jumpQueued = false;
@@ -4356,7 +4391,7 @@ window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (e.repeat) return;
   keys[k] = true; Sound.ensure();
-  if (k === 'j' || k === 'f') {
+  if (k === 'j' || (k === 'f' && !isSimple())) {
     attackQueued = true;
     pendingAttack = (keys['w'] || keys['arrowup']) ? 'overhead' : (keys['s'] || keys['arrowdown']) ? 'low' : 'light';
   }
@@ -4364,10 +4399,10 @@ window.addEventListener('keydown', e => {
     if (keys['s'] || keys['arrowdown']) { attackQueued = true; pendingAttack = 'kick'; }
     else heavyQueued = true;
   }
-  if (k === 'e') { attackQueued = true; pendingAttack = 'kick'; }       // E = guard-break snap kick
-  if (k === 'r') { attackQueued = true; pendingAttack = 'pommel'; }     // R = close-range pommel strike
-  if (k === 'c' && Game.player) Game.player.feint();                    // C = cancel wind-up (feint)
-  if (k === 't' && Game.mode === 'fight' && Game.player) Projectiles.spawnKunai(Game.player); // T = throw kunai
+  if (k === (isSimple() ? 'f' : 'e')) { attackQueued = true; pendingAttack = kickKind(); }  // guard-break kick
+  if (k === 'r' && !isSimple()) { attackQueued = true; pendingAttack = 'pommel'; }     // close-range pommel strike
+  if (k === 'c' && !isSimple() && Game.player) Game.player.feint();                    // cancel wind-up (feint)
+  if ((k === 't' || (k === 'e' && isSimple())) && Game.mode === 'fight' && Game.player) Projectiles.spawnKunai(Game.player);
   if (k === 'l' || k === 'h') { if (keys['s'] || keys['arrowdown']) { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; } else { dashQueued = true; dashQueueT = QUEUE_LIFE; } }
   if (k === 'w' || k === 'arrowup') jumpQueued = true;
   if (k === ' ') { dodgeQueued = true; dodgeQueueT = QUEUE_LIFE; return; }   // space = dodge
@@ -4412,6 +4447,7 @@ if (renderer && renderer.domElement) {
     Sound.ensure();
     if (e.button === 2) { keys['k'] = true; return; }
     if (e.button === 1) { jumpQueued = true; return; }
+    if (e.shiftKey && isSimple()) { heavyQueued = true; return; }
     attackQueued = true; pendingAttack = 'light';
   });
   window.addEventListener('pointerup', e => { if (e.button === 2) keys['k'] = false; });
@@ -4444,7 +4480,10 @@ function readPlayerInput() {
   const right = keys['d'] || keys['arrowright'] || touch.right;
   const block = keys['k'] || keys['g'] || touch.block;
   const down = keys['s'] || keys['arrowdown'] || touch.low;
-  const sprint = !!(keys['shift']) && p.stamina > 12;
+  const dir = left && !right ? -1 : right && !left ? 1 : 0;
+  moveHeld = dir && dir === moveDir && !block && p.canAct() ? moveHeld + 1 / 60 : 0;
+  moveDir = dir;
+  const sprint = (isSimple() ? moveHeld >= SPRINT_AFTER : !!keys['shift']) && p.stamina > 12;
   const fatigueMul = p.stamina < 30 ? (0.72 + 0.28 * (p.stamina / 30)) : 1;
   const speed = (sprint ? 5.1 : 3.4) * fatigueMul;
   p.running = p.canAct() && !p.blocking && p.onGround && sprint && ((left && !right) || (right && !left));
@@ -4728,6 +4767,9 @@ $('volSfx').addEventListener('input', e => { Settings.volSfx = +e.target.value; 
 document.querySelectorAll('#setWeather button').forEach(b => b.addEventListener('click', () => {
   Settings.weather = b.dataset.weather; Weather.setMode(Settings.weather); syncSettingsUI(); saveSettings(); Sound.click();
 }));
+document.querySelectorAll('#setControls button').forEach(b => b.addEventListener('click', () => {
+  Settings.controls = b.dataset.controls; saveSettings(); renderControls(); Sound.click();
+}));
 document.querySelectorAll('#setShake button').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('#setShake button').forEach(x => x.classList.remove('active'));
   b.classList.add('active'); Settings.shake = b.dataset.shake === 'on'; saveSettings(); Sound.click();
@@ -4738,6 +4780,7 @@ function syncSettingsUI() {
   $('volMaster').value = Settings.volMaster; $('volMusic').value = Settings.volMusic; $('volSfx').value = Settings.volSfx;
   document.querySelectorAll('#setWeather button').forEach(b => b.classList.toggle('active', b.dataset.weather === (Settings.weather || 'auto')));
   syncArenaButtons(Settings.arena);
+  renderControls();
 }
 
 /* ---- modes: duel vs training ---- */

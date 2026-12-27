@@ -28,20 +28,21 @@ Append `?gate=1` to the URL on a desktop to preview that card.
 
 ## Controls
 
-| Action | Keys |
-|---|---|
-| Move | `A` / `D` or `←` / `→` |
-| Jump | `W` / `↑` |
-| Light chain | `J` — three different cuts, press again during a swing to chain |
-| Heavy slash | `U` — slow, breaks guards |
-| Overhead cut | `W` + `J` — beats a low guard |
-| Low sweep | `S` + `J` — beats a high guard |
-| Block | hold `K` — tap it just before impact for a **perfect parry** → free counter |
-| Low guard | `S` + `K` — stops sweeps, loses to overheads |
-| Dash strike | `L` |
-| Dodge | `S` + `L` — backstep with brief invulnerability |
-| Pause / settings | `P`, `Esc`, ⏸ or ⚙ (top right) |
-| Exit to home | ✕ (top right) or Pause → Exit — asks first |
+Pick **Simple** (default) or **Classic** under Settings → Controls. The pause menu lists the active keys.
+
+| Action | Simple | Classic |
+|---|---|---|
+| Move / jump / crouch | `A` `D` / `W` / `S` | same |
+| Attack | left click or `J` | `J`, `F` or left click |
+| Heavy attack | `Shift` + click or `U` | `U` |
+| Overhead / low sweep | `W` + `J` / `S` + `J` | same |
+| Block, tap to parry | right click or `K` | same |
+| Dodge / dash | `Space` / double-tap `A` `D` | same |
+| Sprint | keep holding a direction | `Shift` |
+| Kick | `F` (pommel up close) | `E` |
+| Pommel / feint | – | `R` / `C` |
+| Throw kunai | `E` or `T` | `T` |
+| Slow motion / pause | `Q` / `P` | same |
 
 Mobile: on-screen buttons appear automatically (attack / heavy / block / dash plus movement).
 
