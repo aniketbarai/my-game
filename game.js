@@ -30,10 +30,10 @@ const UNLOCKS = {
       blade: 0xe6e9ee, edge: 0xffffff, rough: 0.08, wrap: 0x8a1420, fitting: 0xd7a93a, grip: 0xf1e9da }
   ],
   outfit: [
-    { id: 'indigo', name: 'Indigo keikogi', how: 'Yours from the start', wins: 0, kimono: 0x233149, hakama: 0x1a2233, obi: 0xb08d3f },
-    { id: 'hemp', name: 'Wandering ronin', how: 'Win 2 duels', wins: 2, kimono: 0x8a7f6a, hakama: 0x3d352b, obi: 0x4a3426 },
-    { id: 'shinobi', name: 'Night shinobi', how: 'Defeat 3 challengers in one survival run', best: 3, kimono: 0x15161b, hakama: 0x0e0f13, obi: 0x5a1620 },
-    { id: 'daimyo', name: 'White daimyo', how: 'Win 5 duels', wins: 5, kimono: 0xd9d4c8, hakama: 0x6e1218, obi: 0xd7a93a }
+    { id: 'indigo', name: 'Indigo keikogi', how: 'Yours from the start', wins: 0, kimono: 0x233149, hakama: 0x1a2233, obi: 0xb08d3f, armor: 0x1a2233 },
+    { id: 'hemp', name: 'Wandering ronin', how: 'Win 2 duels', wins: 2, kimono: 0x8a7f6a, hakama: 0x3d352b, obi: 0x4a3426, armor: 0x3f2a18 },
+    { id: 'shinobi', name: 'Night shinobi', how: 'Defeat 3 challengers in one survival run', best: 3, kimono: 0x15161b, hakama: 0x0e0f13, obi: 0x5a1620, armor: 0x101116 },
+    { id: 'daimyo', name: 'White daimyo', how: 'Win 5 duels', wins: 5, kimono: 0xd9d4c8, hakama: 0x6e1218, obi: 0xd7a93a, armor: 0x7a141a }
   ],
   arena: [{ id: 'snow', name: 'Winter courtyard', how: 'Win 3 duels', wins: 3 }]
 };
@@ -2748,9 +2748,9 @@ function buildFighter(colors) {
   const bladeEdgeMat = new THREE.MeshStandardMaterial({ color: 0xeef3f8, roughness: 0.06, metalness: 1.0 });
   rig.bladeMat = steel;
   rig.edgeMat = bladeEdgeMat;
-  rig.cloth = { kimono, hakama, obi };
   const iron = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.45, metalness: 0.85 });
   const lacquer = new THREE.MeshStandardMaterial({ color: colors.armor || colors.hakama || 0x1b1d24, roughness: 0.28, metalness: 0.28 });
+  rig.cloth = { kimono, hakama, obi, lacquer };
   const gold = new THREE.MeshStandardMaterial({ color: 0xd7a93a, roughness: 0.3, metalness: 0.9 });
   const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf6f1ea, roughness: 0.35 });
   const eyeDark = new THREE.MeshStandardMaterial({ color: 0x241a14, roughness: 0.25 });
@@ -5454,9 +5454,11 @@ function applyLoadout() {
     r.wearing = o.id;
     [['kimono', 2], ['hakama', 3], ['obi', 2]].forEach(p => {
       const m = r.cloth[p[0]];
+      if (m.map && m.map.dispose) m.map.dispose();
       m.map = weaveTexture(cssHex(o[p[0]]), p[1]); m.needsUpdate = true;
     });
   }
+  tint(r.cloth.lacquer, o.armor);                    // the armour plates belong to the outfit too
   r.bladeHex = k.blade; r.edgeHex = k.edge;
   r.bladeMat.roughness = k.rough;
   r.bladeMat.map = k.folded ? (r.foldTex || (r.foldTex = foldedSteelTexture())) : null;

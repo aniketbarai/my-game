@@ -2111,6 +2111,10 @@ console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TES
   for (let n = 2; n <= 3; n++) { until(() => G.mode === 'fight'); kill(G.enemy); until(() => G.mode === 'intro'); }
   assert.strictEqual(P.load().best, 3);
   assert.strictEqual(T.chooseItem('outfit', 'shinobi'), true);
+  const plate = G.player.rig.cloth.lacquer.color.getHex();
+  T.chooseItem('outfit', 'indigo');
+  assert.notStrictEqual(G.player.rig.cloth.lacquer.color.getHex(), plate, 'armour kept its colour across outfits');
+  T.chooseItem('outfit', 'shinobi');
   until(() => G.mode === 'fight'); kill(G.player); until(() => G.mode === 'over');
   assert.strictEqual(P.load().wins + P.load().losses, 0, 'survival counted as a duel');
   console.log('PASS  survival carries wounds over, saves the best run and unlocks an outfit');
