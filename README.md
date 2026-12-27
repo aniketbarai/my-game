@@ -132,6 +132,15 @@ Effects share a light courtyard echo, and everything runs through a compressor. 
 - **No console errors, no external assets, no build step.** `node tools/smoke.js` runs 70
   checks against the real game code in a stubbed WebGL environment.
 
+## Survival, final-blow replay and the Armoury
+
+- **Survival** (*Mode* on the home screen): challengers never stop. Your wounds carry over, you recover
+  30 HP after each win, and the opponent gets harder every third kill. The best run is saved.
+- **Watch the final blow**: after a match ends in a knockout, the result card replays the recorded
+  finishing cut in slow motion. `Space` changes the camera (shoulder, ground, overhead), `Esc` returns.
+- **Armoury**: katanas, outfits and the Winter arena unlock through duel wins and survival runs.
+  They change looks only, never damage or health. Progress is saved on this device.
+
 ## Development tools
 
 ```bash

@@ -14,6 +14,188 @@ const store = {
   set(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
 };
 
+/* ================= Unlockables =================
+   Nothing extra to lose: unlocks are worked out from the career record and the
+   best survival run, so wins earned before this update already count. Kept in
+   memory too, so blocked storage still works for the length of a visit. */
+const UNLOCKS = {
+  katana: [
+    { id: 'steel', name: 'Polished steel', how: 'Yours from the start', wins: 0,
+      blade: 0xd3dbe4, edge: 0xeef3f8, rough: 0.14, wrap: null, fitting: 0x2b2f36, grip: 0x14161a },
+    { id: 'kuro', name: 'Blackened steel', how: 'Win 1 duel', wins: 1,
+      blade: 0x3a3f49, edge: 0xdfe6ee, rough: 0.34, wrap: 0x23252b, fitting: 0x17181c, grip: 0xd8cfc0 },
+    { id: 'damascus', name: 'Folded Damascus', how: 'Win 3 duels', wins: 3,
+      blade: 0xffffff, edge: 0xf2f6fa, rough: 0.24, wrap: 0x1f3a5f, fitting: 0x4a4038, grip: 0xe9e2d0, folded: true },
+    { id: 'shogun', name: "Shogun's gift", how: 'Defeat 5 challengers in one survival run', best: 5,
+      blade: 0xe6e9ee, edge: 0xffffff, rough: 0.08, wrap: 0x8a1420, fitting: 0xd7a93a, grip: 0xf1e9da }
+  ],
+  outfit: [
+    { id: 'indigo', name: 'Indigo keikogi', how: 'Yours from the start', wins: 0, kimono: 0x233149, hakama: 0x1a2233, obi: 0xb08d3f },
+    { id: 'hemp', name: 'Wandering ronin', how: 'Win 2 duels', wins: 2, kimono: 0x8a7f6a, hakama: 0x3d352b, obi: 0x4a3426 },
+    { id: 'shinobi', name: 'Night shinobi', how: 'Defeat 3 challengers in one survival run', best: 3, kimono: 0x15161b, hakama: 0x0e0f13, obi: 0x5a1620 },
+    { id: 'daimyo', name: 'White daimyo', how: 'Win 5 duels', wins: 5, kimono: 0xd9d4c8, hakama: 0x6e1218, obi: 0xd7a93a }
+  ],
+  arena: [{ id: 'snow', name: 'Winter courtyard', how: 'Win 3 duels', wins: 3 }]
+};
+const Progress = {
+  data: null,
+  load() {
+    if (!this.data) {
+      const rec = store.get('bladeDuel', { w: 0, l: 0 });
+      this.data = { wins: rec.w || 0, losses: rec.l || 0, best: store.get('bladeSurvival', 0) || 0,
+        loadout: Object.assign({ katana: 'steel', outfit: 'indigo' }, store.get('bladeLoadout', {})) };
+    }
+    return this.data;
+  },
+  has(item) { const d = this.load(); return item.best ? d.best >= item.best : d.wins >= (item.wins || 0); },
+  unlocked() {
+    const out = [];
+    Object.keys(UNLOCKS).forEach(k => UNLOCKS[k].forEach(it => { if (this.has(it)) out.push(it.name); }));
+    return out;
+  },
+  recordDuel(won) {
+    const d = this.load();
+    if (won) d.wins++; else d.losses++;
+    store.set('bladeDuel', { w: d.wins, l: d.losses });
+  },
+  recordSurvival(n) { const d = this.load(); if (n > d.best) { d.best = n; store.set('bladeSurvival', n); } },
+  equipped(kind) {
+    const it = UNLOCKS[kind].find(x => x.id === this.load().loadout[kind]);
+    return it && this.has(it) ? it : UNLOCKS[kind][0];
+  },
+  equip(kind, id) {
+    const it = (UNLOCKS[kind] || []).find(x => x.id === id);
+    if (!it || !this.has(it)) return false;
+    this.load().loadout[kind] = id; store.set('bladeLoadout', this.data.loadout);
+    return true;
+  }
+};
+
+/* ================= Final-blow replay =================
+   Remembers every joint of both fighters for a couple of seconds either side of
+   the killing cut, then plays exactly that back from a different camera. It is a
+   recording of what happened, not a second simulation. */
+const Replay = {
+  BEFORE: 2.0, AFTER: 1.9,
+  frames: [], koT: -1, koX: 0, facing: 1, winX: 0,
+  active: false, t: 0, angle: 0, orbit: 0, bled: false, hold: 0,
+  ANGLES: ['Over the shoulder', 'From the gravel', 'From above'],
+  clear() { this.frames.length = 0; this.koT = -1; },
+  mark(x, facing, winX) { if (this.koT < 0) { this.koT = Game.time; this.koX = x; this.facing = facing || 1; this.winX = winX; } },
+  ready() { return this.koT >= 0 && this.frames.length > 10; },
+  nodes(f) {
+    const r = f.rig, root = f.ext ? f.ext.root : r.group;
+    if (!f.replayNodes || f.replayRoot !== root) {
+      const list = [];
+      root.traverse(o => list.push(o));
+      if (!f.ext && r.sword && list.indexOf(r.sword) < 0) r.sword.traverse(o => list.push(o));
+      if (r.contact) list.push(r.contact);
+      f.replayNodes = list; f.replayRoot = root;
+    }
+    return f.replayNodes;
+  },
+  shot(f) {
+    const list = this.nodes(f), v = new Float32Array(list.length * 10), vis = new Uint8Array(list.length);
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
+      o.position.toArray(v, i * 10); o.quaternion.toArray(v, i * 10 + 3); o.scale.toArray(v, i * 10 + 7);
+      vis[i] = o.visible ? 1 : 0;
+    }
+    const tr = (f.ext && f.ext.trail) || f.rig.trail;
+    return { v, vis, loose: !!f.rig.drop, x: f.x,
+      trail: tr && tr.mesh.visible ? { pos: tr.geo.attributes.position.array.slice(), count: tr.geo.drawRange.count } : null };
+  },
+  record() {
+    if (this.active || !Game.player.rig) return;
+    if (this.koT >= 0 && Game.time > this.koT + this.AFTER) return;    // clip is complete
+    this.frames.push({ t: Game.time, p: this.shot(Game.player), e: this.shot(Game.enemy) });
+    if (this.koT < 0) while (this.frames.length && this.frames[0].t < Game.time - this.BEFORE) this.frames.shift();
+  },
+  apply(f, a, b, k) {
+    const list = this.nodes(f), r = f.rig, q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v2 = new THREE.Vector3();
+    if (r.sword) {
+      const want = a.loose ? scene : r.handR;
+      if (r.sword.parent !== want) want.add(r.sword);
+      if (a.loose !== b.loose) k = 0;                  // different spaces: don't blend across the drop
+    }
+    const n = Math.min(list.length, a.vis.length);
+    for (let i = 0; i < n; i++) {
+      const o = list[i], j = i * 10;
+      o.position.fromArray(a.v, j).lerp(v2.fromArray(b.v, j), k);
+      q.fromArray(a.v, j + 3).slerp(q2.fromArray(b.v, j + 3), k); o.quaternion.copy(q);
+      o.scale.fromArray(a.v, j + 7).lerp(v2.fromArray(b.v, j + 7), k);
+      o.visible = !!a.vis[i];
+    }
+    const tr = (f.ext && f.ext.trail) || r.trail;
+    if (tr) {
+      tr.mesh.visible = !!a.trail;
+      if (a.trail) {
+        tr.geo.attributes.position.array.set(a.trail.pos); tr.geo.attributes.position.needsUpdate = true;
+        tr.geo.setDrawRange(0, a.trail.count);
+      }
+    }
+  },
+  seek(t) {
+    const fr = this.frames;
+    let i = 0;
+    while (i < fr.length - 2 && fr[i + 1].t <= t) i++;
+    const a = fr[i], b = fr[Math.min(i + 1, fr.length - 1)];
+    const k = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0;
+    this.apply(Game.player, a.p, b.p, k);
+    this.apply(Game.enemy, a.e, b.e, k);
+  },
+  rewind() { this.t = this.frames[0].t; this.bled = false; this.hold = 0; this.orbit = 0; this.seek(this.t); },
+  start() {
+    if (this.active || !this.ready() || Game.mode !== 'over') return false;
+    this.active = true; this.angle = 0; Game.mode = 'replay';
+    $('gameover').classList.add('hidden'); $('hud').classList.add('hidden');
+    $('replayBar').classList.remove('hidden');
+    this.paint(); this.rewind();
+    return true;
+  },
+  next() { if (!this.active) return; this.angle = (this.angle + 1) % this.ANGLES.length; this.paint(); this.rewind(); },
+  paint() { $('replayAngle').textContent = this.ANGLES[this.angle]; },
+  stop() {
+    if (!this.active) return;
+    const last = this.frames[this.frames.length - 1];
+    this.apply(Game.player, last.p, last.p, 0); this.apply(Game.enemy, last.e, last.e, 0);
+    this.active = false; Game.mode = 'over'; Lens.focusAt = 0; camState.init = false;
+    $('replayBar').classList.add('hidden'); $('gameover').classList.remove('hidden'); $('hud').classList.remove('hidden');
+  },
+  /* one rendered frame: advance the clip (slowest around the cut) and aim the camera */
+  update(dt) {
+    const end = this.frames[this.frames.length - 1].t;
+    const near = Math.abs(this.t - this.koT) < 0.3;
+    const rate = near ? 0.18 : 0.7;
+    if (this.t < end) {
+      this.t = Math.min(end, this.t + dt * rate);
+      this.seek(this.t);
+    } else if ((this.hold += dt) > 1.4) { this.stop(); return 0; }
+    this.orbit += dt;
+    if (!this.bled && this.t >= this.koT) {
+      this.bled = true;
+      spawnBlood(this.koX, 1.15, 0, this.facing, 110, 5);
+      Sound.ko();
+    }
+    const after = Math.max(0, Math.min(1, (this.t - this.koT) / 1.2));
+    const bodyX = this.koX + this.facing * 0.45 * after, f = this.facing;
+    let lx = bodyX, ly = 1.1 - 0.75 * after, x, y, z;
+    if (this.angle === 0) {            // behind the winner's shoulder
+      x = this.winX - f * (2.1 + 0.6 * after); y = 1.9 + 0.35 * after; z = 1.7 + 1.3 * after + this.orbit * 0.04;
+      lx = bodyX - f * 0.45 * after; ly = 1.1 - 0.6 * after;
+    } else if (this.angle === 1) {     // ankle height, circling the fall
+      const a = f * (1.05 - this.orbit * 0.12);
+      x = bodyX + Math.sin(a) * 3.2; y = 0.32; z = Math.cos(a) * 3.2; ly = 0.95 - 0.7 * after;
+    } else {                           // crane shot
+      const a = -0.9 + this.orbit * 0.16;
+      x = bodyX + Math.sin(a) * 2.8; y = 3.7; z = Math.cos(a) * 2.8; ly = 0.5 - 0.3 * after;
+    }
+    camera.position.set(x, y, z); camera.lookAt(lx, ly, 0);
+    Lens.focusAt = Math.hypot(x - lx, y - ly, z);
+    return dt * rate;
+  }
+};
+
 /* ================= Renderer / Scene ================= */
 const canvas = document.getElementById('game');
 let renderer, scene, camera, webglOK = true;
@@ -545,9 +727,44 @@ const ARENAS = {
   day:    { label: 'Daylight', sun: 0xfff4dc, sunI: 1.85, hemiSky: 0xcfe4ff, hemiI: 1.05, amb: 0.3,
             fog: 0xa9c3bb, fogNear: 34, fogFar: 150, sky: 0xffffff, exposure: 1.0, lantern: 0.35, sunDisc: 0xffffff },
   night:  { label: 'Night', sun: 0x9db8ff, sunI: 0.5, hemiSky: 0x36436b, hemiI: 0.42, amb: 0.1,
-            fog: 0x0b1220, fogNear: 16, fogFar: 88, sky: 0x35405e, exposure: 1.25, lantern: 2.4, sunDisc: 0xdfe8ff }
+            fog: 0x0b1220, fogNear: 16, fogFar: 88, sky: 0x35405e, exposure: 1.25, lantern: 2.4, sunDisc: 0xdfe8ff },
+  snow:   { label: 'Winter', sun: 0xdfe8f5, sunI: 0.9, hemiSky: 0xc2d2ea, hemiI: 0.68, amb: 0.18,
+            fog: 0xb4c0cf, fogNear: 20, fogFar: 96, sky: 0xaab5c6, exposure: 0.86, lantern: 1.7, sunDisc: 0xf4f7ff }
 };
 let arena = 'sunset';
+/* swap the gravel for trodden snow and the falling petals for flakes */
+let snowTex = null;
+function makeSnowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#bcc6d4'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.55)' : 'rgba(128,146,172,0.22)';
+    g.fillRect(rand(0, 256), rand(0, 256), rand(1, 3), rand(1, 3));
+  }
+  for (let i = 0; i < 26; i++) {                       // old footprints
+    g.fillStyle = 'rgba(105,122,150,0.2)';
+    g.beginPath(); g.ellipse(rand(10, 246), rand(10, 246), 6, 3, rand(0, 3.14), 0, 6.3); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 6); t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+function dressForSeason(winter) {
+  const u = scene.userData, ground = u.ground;
+  if (!ground) return;
+  if (ground.userData.gravel === undefined) ground.userData.gravel = ground.material.map;
+  if (winter && !snowTex) snowTex = makeSnowTexture();
+  ground.material.map = winter ? snowTex : ground.userData.gravel;
+  ground.material.needsUpdate = true;
+  ground.material.color.setScalar(winter ? 0.62 : 1);   // snow under open sky must not burn out
+  if (u.patches) u.patches.visible = !winter;
+  if (u.dohyo) u.dohyo.material.opacity = winter ? 0.35 : 1;
+  if (u.petals) {
+    u.petals.material.color.setHex(winter ? 0xffffff : 0xfb7185).convertSRGBToLinear();
+    u.petals.material.size = winter ? 0.085 : 0.12;
+  }
+}
 function setArena(key) {
   const a = ARENAS[key] || ARENAS.sunset;
   arena = ARENAS[key] ? key : 'sunset';
@@ -571,17 +788,18 @@ function setArena(key) {
       m.userData.day = daySkyTexture();
       m.userData.night = nightSkyTexture();
     }
-    m.map = arena === 'day' ? m.userData.day : (arena === 'night' ? m.userData.night : m.userData.evening);
+    m.map = (arena === 'day' || arena === 'snow') ? m.userData.day : (arena === 'night' ? m.userData.night : m.userData.evening);
     m.color.setHex(arena === 'night' ? 0xffffff : a.sky).convertSRGBToLinear();
     m.needsUpdate = true;
   }
+  dressForSeason(arena === 'snow');
   if (scene.userData.cloudMat) {
-    const cc = arena === 'day' ? 0xf8fbff : (arena === 'night' ? 0x2c3c5c : 0xffd3a8);
+    const cc = arena === 'snow' ? 0xc9d2de : arena === 'day' ? 0xf8fbff : (arena === 'night' ? 0x2c3c5c : 0xffd3a8);
     scene.userData.cloudMat.color.setHex(cc).convertSRGBToLinear();
     scene.userData.cloudMat.opacity = arena === 'night' ? 0.14 : (arena === 'day' ? 0.28 : 0.2);
   }
   if (L && L.halo) {
-    L.halo.visible = arena !== 'day';
+    L.halo.visible = arena !== 'day' && arena !== 'snow';
     L.halo.material.color.setHex(arena === 'night' ? 0x8fa8ff : 0xf59e0b).convertSRGBToLinear();
     L.halo.material.opacity = arena === 'night' ? 0.42 : 0.55;
   }
@@ -1471,14 +1689,14 @@ function buildWorld() {
   patches.rotation.x = -Math.PI / 2;
   patches.position.y = 0.002;
   patches.renderOrder = 0;
-  scene.add(patches);
+  scene.add(patches); scene.userData.patches = patches;
 
   // Single un-tiled packed-earth dohyo fighting ring (decoupled from tiled gravel)
   const dohyo = new THREE.Mesh(new THREE.PlaneGeometry(14, 7),
     new THREE.MeshStandardMaterial({ map: dohyoRingTexture(), transparent: true, depthWrite: false, roughness: 0.96 }));
   dohyo.rotation.x = -Math.PI / 2; dohyo.position.y = 0.004; dohyo.receiveShadow = true;
   dohyo.renderOrder = 1;                  // above the ground blotches, below the blood
-  scene.add(dohyo);
+  scene.add(dohyo); scene.userData.dohyo = dohyo;
 
   // Blood splatter layer (dynamic canvas texture, world x in [-14,14], z in [-4,4])
   // Lit standard material with low roughness so wet blood darkens at night and catches specular sheen
@@ -1946,7 +2164,7 @@ function initPetals() {
   for (let i = 0; i < 90; i++) { petals.push({ x: rand(-14, 14), y: rand(0, 8), z: rand(-6, 3), ph: rand(0, 6.28), s: rand(0.4, 1) }); }
   petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3).setUsage(THREE.DynamicDrawUsage));
   const pts = new THREE.Points(petalGeo, new THREE.PointsMaterial({ color: 0xfb7185, map: dotTexture(), size: 0.12, depthWrite: false, transparent: true, opacity: 0.8 }));
-  pts.frustumCulled = false; scene.add(pts);
+  pts.frustumCulled = false; scene.add(pts); scene.userData.petals = pts;
 }
 function updatePetals(t, dt) {
   for (let i = 0; i < 90; i++) {
@@ -2530,6 +2748,7 @@ function buildFighter(colors) {
   const bladeEdgeMat = new THREE.MeshStandardMaterial({ color: 0xeef3f8, roughness: 0.06, metalness: 1.0 });
   rig.bladeMat = steel;
   rig.edgeMat = bladeEdgeMat;
+  rig.cloth = { kimono, hakama, obi };
   const iron = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.45, metalness: 0.85 });
   const lacquer = new THREE.MeshStandardMaterial({ color: colors.armor || colors.hakama || 0x1b1d24, roughness: 0.28, metalness: 0.28 });
   const gold = new THREE.MeshStandardMaterial({ color: 0xd7a93a, roughness: 0.3, metalness: 0.9 });
@@ -2749,15 +2968,17 @@ function buildFighter(colors) {
 
   /* ---------------- katana ---------------- */
   const sword = new THREE.Group(); armR.hand.add(sword); rig.sword = sword;
-  const tsuka = mk(new THREE.CylinderGeometry(0.016, 0.017, 0.24, 12), mat(0x14161a, 0.9));
+  const gripMat = mat(0x14161a, 0.9), wrapMat = obi.clone(), fittingMat = iron.clone();
+  rig.katanaMats = { grip: gripMat, wrap: wrapMat, fitting: fittingMat };
+  const tsuka = mk(new THREE.CylinderGeometry(0.016, 0.017, 0.24, 12), gripMat);
   tsuka.rotation.z = Math.PI / 2; tsuka.position.x = -0.01; sword.add(tsuka);
   for (let i = 0; i < 6; i++) {
-    const wrap = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.026, 0.026), obi);
+    const wrap = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.026, 0.026), wrapMat);
     wrap.position.set(-0.09 + i * 0.036, 0, 0); wrap.rotation.x = Math.PI / 4; sword.add(wrap);
   }
-  const kashira = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 12), iron);
+  const kashira = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 12), fittingMat);
   kashira.rotation.z = Math.PI / 2; kashira.position.x = -0.128; sword.add(kashira);
-  const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.011, 20), iron);
+  const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.011, 20), fittingMat);
   tsuba.rotation.z = Math.PI / 2; tsuba.position.x = 0.125; sword.add(tsuba);
   const habaki = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.03, 0.02), gold);
   habaki.position.x = 0.145; sword.add(habaki);
@@ -3685,12 +3906,14 @@ class Fighter {
   stainBlade(amt) {
     if (!bloodOn) return;
     this.bladeBlood = clamp((this.bladeBlood || 0) + (amt || 0.28), 0, 1);
-    if (this.rig && this.rig.edgeMat) {
-      this.rig.edgeMat.color.setRGB(lerp(0.93, 0.45, this.bladeBlood), lerp(0.95, 0.06, this.bladeBlood), lerp(0.97, 0.06, this.bladeBlood));
-    }
-    if (this.rig && this.rig.bladeMat) {
-      this.rig.bladeMat.color.setRGB(lerp(0.83, 0.48, this.bladeBlood * 0.6), lerp(0.86, 0.14, this.bladeBlood * 0.6), lerp(0.89, 0.14, this.bladeBlood * 0.6));
-    }
+    this.paintBlade();
+  }
+  /* clean steel colour (whichever katana is equipped), reddened by the stain */
+  paintBlade() {
+    const r = this.rig; if (!r || !r.bladeMat || !r.edgeMat) return;
+    const k = this.bladeBlood || 0, red = new THREE.Color(0.45, 0.06, 0.06);
+    r.edgeMat.color.setHex(r.edgeHex || 0xeef3f8).convertSRGBToLinear().lerp(red, k);
+    r.bladeMat.color.setHex(r.bladeHex || 0xd3dbe4).convertSRGBToLinear().lerp(red, k * 0.6);
   }
   syncRig() {
     if (this.ext) { this.ext.update(0, this); return; }
@@ -3739,8 +3962,7 @@ class Fighter {
     this.hitDir = 1;
     this.ragdoll = Physics.newRagdoll();
     this.kunaiCd = 0;
-    if (this.rig && this.rig.edgeMat) this.rig.edgeMat.color.setHex(0xeef3f8).convertSRGBToLinear();
-    if (this.rig && this.rig.bladeMat) this.rig.bladeMat.color.setHex(0xd3dbe4).convertSRGBToLinear();
+    this.paintBlade();
     this.zone = null;
     returnSword(this.rig);
     if (this.rig) { this.rig.fall.position.y = 0; this.rig.fall.rotation.z = 0; this.rig.wound.scale.setScalar(0.001); this.rig.wound.visible = true; }
@@ -4605,6 +4827,7 @@ class AI {
 const Game = {
   time: 0, mode: 'menu', fighting: false,
   player: null, enemy: null, ai: null, diff: 'normal',
+  survival: false, streak: 0,
   pWins: 0, eWins: 0, round: 1, timer: 60, timerAcc: 0,
   shakeMag: 0, hitstopT: 0, timeScale: 1, fovKick: 0,
   stats: { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0 },
@@ -4786,7 +5009,13 @@ window.addEventListener('keydown', e => {
     if (tapDir === dir && t - tapAt < 260) { dashDir = dir; dashQueued = true; dashQueueT = QUEUE_LIFE; tapDir = 0; }
     else { tapDir = dir; tapAt = t; }
   }
+  if (Replay.active) {
+    if (k === 'escape' || k === 'enter') { e.preventDefault(); Replay.stop(); }
+    else if (k === ' ') Replay.next();
+    return;
+  }
   if (k === 'escape') {
+    if (!$('armoury').classList.contains('hidden')) { $('armoury').classList.add('hidden'); return; }
     if (typeof StoryIntro !== 'undefined' && StoryIntro.active) { StoryIntro.skip(); return; }
     if (!$('help').classList.contains('hidden')) { Sound.click(); $('help').classList.add('hidden'); return; }
     if (!$('settings').classList.contains('hidden')) { closeSettings(); return; }
@@ -4962,8 +5191,10 @@ function startMatch() {
   if (!DIFFS[Game.diff]) Game.diff = 'normal';        // never build an AI from a missing preset
   Game.pWins = 0; Game.eWins = 0; Game.round = 1;
   Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
+  Replay.stop(); Game.streak = 0;
   Game.ai = new AI(Game.enemy, Game.diff);
   $('enemyName').textContent = DIFFS[Game.diff].name;
+  applyLoadout();
   clearSplat();
   menu.classList.add('hidden'); over.classList.add('hidden'); hud.classList.remove('hidden');
   $('btnExit').classList.remove('hidden');
@@ -4974,13 +5205,14 @@ function startMatch() {
 let roundFightT = 0, roundNextT = 0;      // so leaving the match can cancel them
 function startRound() {
   Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
-  Breakables.reset(); Projectiles.reset();
+  Breakables.reset(); Projectiles.reset(); Replay.clear();
   // iaido draw on the "ROUND N" beat, so the blades are out exactly as FIGHT! lands
   Game.player.startDraw(); Game.enemy.startDraw();
   focusT = 0; focusCd = 0; focusQueued = false; Game.timeScale = 1; cinematic = null;
   Game.timer = 60; Game.timerAcc = 0; Game.mode = 'intro'; Game.fighting = false;
-  $('roundLabel').textContent = 'ROUND ' + Game.round;
-  announce('ROUND ' + Game.round, '', 1000);
+  const label = (Game.survival ? 'CHALLENGER ' : 'ROUND ') + Game.round;
+  $('roundLabel').textContent = label;
+  announce(label, '', 1000);
   clearTimeout(roundFightT);
   roundFightT = setTimeout(() => { if (Game.mode === 'intro') { announce('FIGHT!', '', 700); Game.mode = 'fight'; Game.fighting = true; } }, 1100);
 }
@@ -4996,22 +5228,49 @@ function endRound(winner) {
   const say = () => announce(winner === 'player' ? 'ROUND WON!' : 'ROUND LOST', winner === 'player' ? '' : 'ko', 1400);
   if (ko) setTimeout(() => { if (Game.mode === 'roundEnd') say(); }, 2200); else say();
   clearTimeout(roundNextT);
+  if (Game.survival && winner === 'player') {
+    const had = Progress.unlocked();
+    Game.streak++; Progress.recordSurvival(Game.streak);
+    const fresh = Progress.unlocked().filter(n => had.indexOf(n) < 0);
+    if (fresh.length) showCombo('UNLOCKED: ' + fresh.join(', '), '#fbbf24');
+    roundNextT = setTimeout(() => { if (Game.mode === 'roundEnd') nextChallenger(); }, ko ? 3600 : 1900);
+    return;
+  }
   roundNextT = setTimeout(() => {
     if (Game.mode !== 'roundEnd') return;            // left the match meanwhile: drop it
-    if (Game.pWins >= 2 || Game.eWins >= 2) endMatch();
+    if (Game.survival || Game.pWins >= 2 || Game.eWins >= 2) endMatch();
     else { Game.round++; startRound(); }
   }, ko ? 3600 : 1900);
+}
+/* Survival: your wounds carry over (you catch your breath and recover 30), and
+   the challengers get better every third kill. */
+function nextChallenger() {
+  const hp = Math.min(Game.player.maxHp, Math.max(0, Game.player.hp) + 30);
+  const order = ['easy', 'normal', 'hard'];
+  const key = order[Math.min(2, Math.max(0, order.indexOf(Game.diff)) + Math.floor(Game.streak / 3))];
+  Game.ai = new AI(Game.enemy, key);
+  $('enemyName').textContent = DIFFS[key].name;
+  Game.pWins = 0; Game.eWins = 0; Game.round = Game.streak + 1;
+  updateWins(); clearSplat(); startRound();
+  Game.player.hp = hp;
 }
 function endMatch() {
   Game.mode = 'over';
   if (Game.training) { startRound(); return; }
-  const won = Game.pWins >= 2;
-  const rec = store.get('bladeDuel', { w: 0, l: 0 });
-  if (won) rec.w++; else rec.l++; store.set('bladeDuel', rec);
-  $('goBadge').textContent = 'MATCH RESULT';
-  $('goTitle').innerHTML = won ? 'VICTORY' : 'DEFEAT';
+  const survival = Game.survival, had = Progress.unlocked();
+  const won = !survival && Game.pWins >= 2;
+  if (survival) Progress.recordSurvival(Game.streak); else Progress.recordDuel(won);
+  const rec = { w: Progress.load().wins, l: Progress.load().losses };
+  const fresh = Progress.unlocked().filter(n => had.indexOf(n) < 0);
+  $('goBadge').textContent = survival ? 'SURVIVAL' : 'MATCH RESULT';
+  $('goTitle').innerHTML = survival ? Game.streak + ' DEFEATED' : (won ? 'VICTORY' : 'DEFEAT');
   $('goTitle').style.color = won ? '#22d3ee' : '#f43f5e';
-  $('goSub').textContent = won ? 'The ' + DIFFS[Game.diff].name + ' bows to your blade.' : 'Your blade rests... for now. Train and return!';
+  $('goSub').textContent = survival ? 'Best run: ' + Progress.load().best
+    : won ? 'The ' + DIFFS[Game.diff].name + ' bows to your blade.' : 'Your blade rests... for now. Train and return!';
+  $('goUnlock').textContent = fresh.length ? '🔓 Unlocked: ' + fresh.join(', ') + ' — see the Armoury' : '';
+  $('btnReplay').classList.toggle('hidden', !Replay.ready());
+  $('btnRematch').innerHTML = survival ? '⚔️ &nbsp;TRY AGAIN' : '⚔️ &nbsp;REMATCH';
+  syncUnlockUI();
   $('goStats').innerHTML =
     `<div><b>${Game.stats.hits}</b><span>HITS LANDED</span></div>` +
     `<div><b>${Game.stats.parries}</b><span>PARRIES</span></div>` +
@@ -5033,6 +5292,7 @@ function togglePause() {
 
 /* Leave the match and go back to the home screen */
 function exitToHome() {
+  Replay.stop(); Replay.clear(); Game.streak = 0;
   Tutorial.stop();
   Sound.click();
   if (typeof StoryIntro !== 'undefined' && StoryIntro.active) StoryIntro.cleanup();
@@ -5077,14 +5337,15 @@ const diffBtns = document.querySelectorAll('#difficulty .diff-btn');
 
 /* The home panel reads the three choices back to the player right above FIGHT,
    in the same plain words as the buttons they came from. */
-const ARENA_LABEL = { sunset: 'Sunset dojo', day: 'Bamboo grove', night: 'Moonlit castle' };
+const ARENA_LABEL = { sunset: 'Sunset dojo', day: 'Bamboo grove', night: 'Moonlit castle', snow: 'Winter courtyard' };
 function updateHomeSummary() {
   const el = $('homeSummary');
   if (!el) return;
   const diff = DIFFS[Game.diff] || DIFFS.normal;
   const who = diff.name.charAt(0) + diff.name.slice(1).toLowerCase();
   const where = ARENA_LABEL[arena] || ARENA_LABEL.sunset;
-  const rules = Game.training ? 'no timer, no score' : 'first to 2 rounds';
+  const rules = Game.training ? 'no timer, no score'
+    : Game.survival ? 'endless challengers, best ' + Progress.load().best : 'first to 2 rounds';
   el.innerHTML = 'You versus the <b>' + who + '</b> &nbsp;·&nbsp; ' + where + ' &nbsp;·&nbsp; ' + rules;
 }
 
@@ -5133,6 +5394,7 @@ function syncArenaButtons(key) {
   updateHomeSummary();
 }
 document.querySelectorAll('#setArena button, #arenas button').forEach(b => b.addEventListener('click', () => {
+  if (!arenaOpen(b.dataset.arena)) { Sound.click(); openArmoury(); return; }
   Settings.arena = b.dataset.arena; setArena(Settings.arena); syncArenaButtons(Settings.arena); saveSettings(); Sound.click();
 }));
 $('volMaster').addEventListener('input', e => { Settings.volMaster = +e.target.value; applySettings(); saveSettings(); });
@@ -5158,21 +5420,106 @@ function syncSettingsUI() {
   renderControls();
 }
 
-/* ---- modes: duel vs training ---- */
-function pickMode(training) {
+/* ---- modes: duel, survival, training ---- */
+function pickMode(training, survival) {
   Game.training = !!training;
+  Game.survival = !!survival && !training;
   if (Game.ai) Game.ai.dummy = !!training;
   syncModeButtons();
   return Game.training;
 }
-function setMode(training) { pickMode(training); Sound.click(); }
+function setMode(training, survival) { pickMode(training, survival); Sound.click(); }
 function syncModeButtons() {
-  $('btnModeDuel').classList.toggle('active', !Game.training);
+  $('btnModeDuel').classList.toggle('active', !Game.training && !Game.survival);
+  $('btnModeSurvival').classList.toggle('active', !!Game.survival);
   $('btnModeTraining').classList.toggle('active', !!Game.training);
   updateHomeSummary();
 }
 $('btnModeDuel').addEventListener('click', () => setMode(false));
+$('btnModeSurvival').addEventListener('click', () => setMode(false, true));
 $('btnModeTraining').addEventListener('click', () => setMode(true));
+
+/* ---- armoury: equip what you have won ---- */
+function arenaOpen(key) {
+  const it = UNLOCKS.arena.find(x => x.id === key);
+  return !it || Progress.has(it);
+}
+/* put the chosen katana and outfit on the player's fighter */
+function applyLoadout() {
+  const f = Game.player, r = f && f.rig;
+  if (!r || !r.cloth) return;
+  const k = Progress.equipped('katana'), o = Progress.equipped('outfit');
+  const tint = (m, hex) => m.color.setHex(hex).convertSRGBToLinear();
+  if (r.wearing !== o.id) {
+    r.wearing = o.id;
+    [['kimono', 2], ['hakama', 3], ['obi', 2]].forEach(p => {
+      const m = r.cloth[p[0]];
+      m.map = weaveTexture(cssHex(o[p[0]]), p[1]); m.needsUpdate = true;
+    });
+  }
+  r.bladeHex = k.blade; r.edgeHex = k.edge;
+  r.bladeMat.roughness = k.rough;
+  r.bladeMat.map = k.folded ? (r.foldTex || (r.foldTex = foldedSteelTexture())) : null;
+  r.bladeMat.needsUpdate = true;
+  const km = r.katanaMats;
+  km.wrap.map = weaveTexture(cssHex(k.wrap || o.obi), 2); km.wrap.needsUpdate = true;
+  tint(km.fitting, k.fitting); tint(km.grip, k.grip);
+  f.paintBlade();
+}
+/* the flowing layers of pattern-welded steel */
+function foldedSteelTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#aab2bd'; g.fillRect(0, 0, 512, 64);
+  for (let n = 0; n < 22; n++) {
+    g.strokeStyle = n % 2 ? '#eef2f7' : '#545c69'; g.lineWidth = rand(1, 2.4);
+    const y = n * 3, ph = rand(0, 6.28);
+    g.beginPath();
+    for (let x = 0; x <= 512; x += 4) g.lineTo(x, y + Math.sin(x * 0.045 + ph) * 3 + Math.sin(x * 0.11 + n) * 1.6);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.3, 24); t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+function syncUnlockUI() {
+  ['katana', 'outfit', 'arena'].forEach(kind => {
+    const box = $('arm-' + kind);
+    if (!box) return;
+    box.innerHTML = UNLOCKS[kind].map(it => {
+      const open = Progress.has(it);
+      const on = kind === 'arena' ? arena === it.id : Progress.equipped(kind).id === it.id;
+      return `<button type="button" class="arm-item${on ? ' active' : ''}${open ? '' : ' locked'}" data-kind="${kind}" data-id="${it.id}"${open ? '' : ' disabled'}>` +
+        `<b>${open ? '' : '🔒 '}${it.name}</b><small>${open ? (on ? 'Equipped' : 'Tap to use') : it.how}</small></button>`;
+    }).join('');
+  });
+  document.querySelectorAll('[data-arena]').forEach(b => b.classList.toggle('locked', !arenaOpen(b.dataset.arena)));
+  const rec = $('armRecord');
+  if (rec) rec.textContent = 'Duels won: ' + Progress.load().wins + '  ·  Best survival run: ' + Progress.load().best;
+}
+function chooseItem(kind, id) {
+  if (kind === 'arena') {
+    if (!arenaOpen(id)) return false;
+    Settings.arena = id; setArena(id); syncArenaButtons(id); saveSettings();
+  } else {
+    if (!Progress.equip(kind, id)) return false;
+    applyLoadout();
+  }
+  syncUnlockUI();
+  return true;
+}
+function openArmoury() { Sound.ensure(); syncUnlockUI(); $('armoury').classList.remove('hidden'); }
+$('btnArmoury').addEventListener('click', () => { Sound.click(); openArmoury(); });
+$('btnCloseArmoury').addEventListener('click', () => { Sound.click(); $('armoury').classList.add('hidden'); });
+$('armoury').addEventListener('click', e => {
+  const b = e && e.target && e.target.closest && e.target.closest('.arm-item');
+  if (b && chooseItem(b.dataset.kind, b.dataset.id)) Sound.click();
+});
+$('btnReplay').addEventListener('click', () => { Sound.ensure(); Sound.click(); Replay.start(); });
+$('btnReplayAngle').addEventListener('click', () => { Sound.click(); Replay.next(); });
+$('btnReplayDone').addEventListener('click', () => { Sound.click(); Replay.stop(); });
+if (webglOK) applyLoadout();
+syncUnlockUI();
 $('btnExit').addEventListener('click', askExit);
 $('btnPauseExit').addEventListener('click', askExit);
 $('btnExitYes').addEventListener('click', exitToHome);
@@ -6068,6 +6415,10 @@ let camDist = 7; // smoothed camera distance (auto-fit)
 const camState = { x: 0, y: 1.62, z: 9, lx: 0, ly: 1.02, init: false };
 let cinematic = null;          // { t, dur, focus, kind }
 function startCinematic(kind, focusX, facing) {
+  if (kind === 'ko') {
+    const winner = Game.player.dead ? Game.enemy : Game.player;
+    Replay.mark(focusX, facing, winner.x);
+  }
   cinematic = { t: 0, dur: kind === 'ko' ? 3.4 : 1.0, focus: focusX, facing: facing || 1, kind };
   Game.timeScale = 0.35;       // slow motion on the finishing blow
   Game.hitstopT = 0;           // the slow motion replaces the freeze-frame
@@ -6390,6 +6741,15 @@ function loop(now) {
   if (Game.timeScale && Game.timeScale !== 1) dt *= Game.timeScale;
   updateCinematic(realDt);
   if (!paused) Ambience.update(realDt);
+  if (Game.mode === 'replay') {
+    cinematic = null; Game.timeScale = 1; Game.hitstopT = 0;
+    const step = Replay.update(realDt);
+    if (Replay.active) {
+      updateParticles(step); updatePetals(now, step); updateEmbers(step, now); Weather.update(step, now);
+      Lens.render(); framesRendered++;
+      return;
+    }
+  }
   updateFocus(realDt);
   if (typeof AdaptivePerf !== 'undefined') AdaptivePerf.sample(realDt);
   if (paused) { Lens.render(); return; }
@@ -6432,6 +6792,7 @@ function loop(now) {
 
   poseFighter(Game.player, now, dt);
   poseFighter(Game.enemy, now, dt);
+  if (Game.mode === 'fight' || Game.mode === 'roundEnd' || Game.mode === 'over') Replay.record();
   updateParticles(dt);
   updatePetals(now, dt);
   updateEmbers(dt, now);
@@ -6564,6 +6925,7 @@ function loop(now) {
    Softens whatever is behind the fighters, like a camera lens, so they stand out
    from the crowd and scenery. Skipped on Low quality and without WebGL2. */
 const Lens = {
+  focusAt: 0,
   target: null, quad: null, cam: null, size: null,
   init() {
     if (!renderer.capabilities || !renderer.capabilities.isWebGL2) return false;
@@ -6608,7 +6970,7 @@ const Lens = {
     u.texel.value.set(1 / w, 1 / h);
     u.radius.value = h * 0.006;
     u.near.value = camera.near; u.far.value = camera.far;
-    u.focus.value = Math.hypot(camera.position.z, camera.position.x - (Game.player && Game.enemy ? (Game.player.x + Game.enemy.x) / 2 : 0));
+    u.focus.value = this.focusAt || Math.hypot(camera.position.z, camera.position.x - (Game.player && Game.enemy ? (Game.player.x + Game.enemy.x) / 2 : 0));
     renderer.setRenderTarget(this.target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);

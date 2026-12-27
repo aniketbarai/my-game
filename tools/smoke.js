@@ -36,7 +36,7 @@ function fakeEl(id) {
       offsetWidth: 0,
       clientWidth: 1280, clientHeight: 720,
     };
-    if (['paused', 'hud', 'help', 'gameover', 'webglError', 'announce', 'combo', 'exitConfirm', 'btnExit'].includes(id)) el.classList._s.add('hidden');
+    if (['paused', 'hud', 'help', 'gameover', 'webglError', 'announce', 'combo', 'exitConfirm', 'btnExit', 'armoury', 'replayBar'].includes(id)) el.classList._s.add('hidden');
     elements[id] = el;
   }
   return elements[id];
@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, gaitShape, gaitOmega, separateFighters, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, Tutorial, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, Crowd, AdaptivePerf, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, gaitShape, gaitOmega, separateFighters, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, Tutorial, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, Crowd, AdaptivePerf, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Replay, Progress, chooseItem, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -454,7 +454,7 @@ check('jump has real gravity and lands with a crouch', peakY > 0.5 && landedAt >
   // arena + mode names must be plain words, in one clear category
   const arenaNames = [...home.matchAll(/data-arena="(\w+)"[^>]*>([^<]+)</g)].map(m => m[2].trim());
   check('arena buttons are named for the light, not mixed place/time words',
-    arenaNames.join(',') === 'Sunset,Day,Night', arenaNames.join(',') || 'none found');
+    arenaNames.join(',') === 'Sunset,Day,Night,Snow', arenaNames.join(',') || 'none found');
   check('mode buttons read as fight / practise',
     /id="btnModeDuel"[^>]*>Duel</.test(home) && /id="btnModeTraining"[^>]*>Practice</.test(home));
 
@@ -2090,4 +2090,55 @@ console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TES
   assert.strictEqual(Tut.active, false);
   assert.strictEqual(G.training, false);
   console.log('PASS  the beginner tutorial can be completed and leaves practice mode on exit');
+}
+
+/* survival, final-blow replay and unlockables */
+{
+  const T = global.__T, assert = require('assert');
+  const G = T.Game, R = T.Replay, P = T.Progress;
+  const until = (fn, max) => { for (let i = 0; i < (max || 1500) && !fn(); i++) frame(1); assert.ok(fn(), 'timed out'); };
+  const kill = f => { f.hp = 1; f.fallKO(f === G.enemy ? G.player : G.enemy); };
+  T.exitToHome();
+  P.data = { wins: 0, losses: 0, best: 0, loadout: { katana: 'steel', outfit: 'indigo' } };
+  assert.strictEqual(T.chooseItem('katana', 'kuro'), false, 'locked katana was equipped');
+  assert.strictEqual(T.chooseItem('arena', 'snow'), false, 'locked arena was opened');
+
+  T.pickMode(false, true); T.startMatch();
+  until(() => G.mode === 'fight');
+  G.player.hp = 40; kill(G.enemy);
+  until(() => G.mode === 'intro' && G.round === 2);
+  assert.strictEqual(G.streak, 1); assert.strictEqual(G.player.hp, 70);
+  for (let n = 2; n <= 3; n++) { until(() => G.mode === 'fight'); kill(G.enemy); until(() => G.mode === 'intro'); }
+  assert.strictEqual(P.load().best, 3);
+  assert.strictEqual(T.chooseItem('outfit', 'shinobi'), true);
+  until(() => G.mode === 'fight'); kill(G.player); until(() => G.mode === 'over');
+  assert.strictEqual(P.load().wins + P.load().losses, 0, 'survival counted as a duel');
+  console.log('PASS  survival carries wounds over, saves the best run and unlocks an outfit');
+
+  assert.ok(R.ready(), 'no replay recorded');
+  frame(200);
+  const where = () => [G.player.rig.fall.rotation.z, G.player.rig.hips.position.y, G.player.rig.sword.position.x, G.enemy.rig.group.position.x].map(v => v.toFixed(3)).join();
+  R.frames.length; const end = R.frames[R.frames.length - 1];
+  R.apply(G.player, end.p, end.p, 0);
+  const before = where(), parent = G.player.rig.sword.parent;
+  assert.strictEqual(R.start(), true);
+  assert.strictEqual(G.mode, 'replay');
+  frame(30); R.next(); frame(30);
+  R.stop();
+  assert.strictEqual(G.mode, 'over');
+  assert.strictEqual(where(), before, 'replay left the bodies moved');
+  assert.strictEqual(G.player.rig.sword.parent, parent);
+  R.start(); until(() => !R.active, 3000);
+  console.log('PASS  the final blow replays from new angles and returns to the result');
+
+  T.pickMode(false, false); T.startMatch();
+  assert.ok(!R.ready() && G.player.rig.sword.parent === G.player.rig.handR, 'last clip or dropped sword leaked into the new match');
+  for (let n = 0; n < 2; n++) { until(() => G.mode === 'fight'); kill(G.enemy); until(() => G.mode === 'intro' || G.mode === 'over'); }
+  assert.strictEqual(G.mode, 'over'); assert.strictEqual(P.load().wins, 1);
+  assert.strictEqual(T.chooseItem('katana', 'kuro'), true);
+  P.data.wins = 3;
+  assert.strictEqual(T.chooseItem('katana', 'damascus'), true);
+  assert.strictEqual(T.chooseItem('arena', 'snow'), true);
+  T.exitToHome(); T.setArena('sunset');
+  console.log('PASS  duel wins unlock katanas and the winter arena');
 }
