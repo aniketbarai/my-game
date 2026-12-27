@@ -3996,7 +3996,7 @@ class Fighter {
     this.rig.group.position.set(this.x, this.y, 0);
     let rot = this.yaw;
     // Armoury turntable: rotate only the player's rig, only while the preview is engaged
-    if (this === Game.player && ArmouryPreview.blend > 0.001) {
+    if (this === Game.player && Game.mode === 'menu' && ArmouryPreview.blend > 0.001) {
       const b = ArmouryPreview.blend, e = b * b * (3 - 2 * b);
       rot += ArmouryPreview.spin * e;
     }
@@ -5122,11 +5122,16 @@ window.addEventListener('keydown', e => {
     const el = document.activeElement;
     if (el && el.closest && el.closest('.howto')) return;
     if (!$('armoury').classList.contains('hidden')) return;   // Enter belongs to the armoury, not the fight button
+    // ...or to whatever panel is up, or to the button the keyboard is on
+    if (!$('help').classList.contains('hidden') || !$('settings').classList.contains('hidden')) return;
+    if (Loader.el && !Loader.el.classList.contains('hidden')) return;
+    if (el && el.tagName === 'BUTTON' && el.matches && el.matches(':focus-visible')) return;
     if (Game.mode === 'menu') startMatch();
     else if (Game.mode === 'over') startMatch();
   }
 });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+if (document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.hidden) holdGame(); });
 // a key released while another window has focus never sends keyup
 window.addEventListener('blur', () => {
   for (const k in keys) keys[k] = false;
@@ -5281,7 +5286,7 @@ function startMatch() {
   // survive exitToHome() and run the first 3.5 s of the NEW match at 35% speed
   cinematic = null; Game.timeScale = 1; Game.hitstopT = 0;
   if (typeof ArmouryPreview !== 'undefined') {
-    ArmouryPreview.active = false;
+    ArmouryPreview.active = false; ArmouryPreview.blend = 0;
     $('armoury').classList.add('hidden');
     const fh = $('footerHint'); if (fh) fh.classList.remove('hidden');
   }
@@ -5302,6 +5307,7 @@ function startMatch() {
 let roundFightT = 0, roundNextT = 0;      // so leaving the match can cancel them
 function startRound() {
   Game.player.reset(-2.2, 1); Game.enemy.reset(2.2, -1);
+  attackQueued = heavyQueued = jumpQueued = dashQueued = dodgeQueued = focusQueued = false;
   Breakables.reset(); Projectiles.reset(); Replay.clear();
   // iaido draw on the "ROUND N" beat, so the blades are out exactly as FIGHT! lands
   Game.player.startDraw(); Game.enemy.startDraw();
@@ -5381,8 +5387,13 @@ function endMatch() {
   paused = false;
   $('paused').classList.add('hidden');
 }
+/* reading a panel (or leaving the tab) must never cost you the round */
+function holdGame() {
+  if (paused || (Game.mode !== 'fight' && Game.mode !== 'intro')) return;
+  togglePause();
+}
 function togglePause() {
-  if (Game.mode !== 'fight' && !paused) return;
+  if (Game.mode !== 'fight' && Game.mode !== 'intro' && !paused) return;
   paused = !paused; $('paused').classList.toggle('hidden', !paused);
   const b = $('btnPause'); if (b) b.textContent = paused ? '▶' : '⏸';
 }
@@ -5463,7 +5474,7 @@ function syncDiffButtons() {
 $('btnFight').addEventListener('click', startMatch);
 $('btnRematch').addEventListener('click', startMatch);
 $('btnMenu').addEventListener('click', exitToHome);
-$('btnHelp').addEventListener('click', () => { Sound.ensure(); Sound.click(); help.classList.remove('hidden'); });
+$('btnHelp').addEventListener('click', () => { Sound.ensure(); Sound.click(); holdGame(); help.classList.remove('hidden'); });
 $('btnCloseHelp').addEventListener('click', () => { Sound.click(); help.classList.add('hidden'); });
 /* the corner "Full guide" link on the home card opens the same How to Play panel */
 const btnHowtoFull = $('btnHowtoFull');
@@ -5476,7 +5487,7 @@ $('btnPause').addEventListener('click', () => { Sound.ensure(); togglePause(); }
 /* ---- settings panel ---- */
 function openSettings() {
   Sound.ensure(); Sound.click();
-  if (Game.mode === 'fight' && !paused) togglePause();
+  holdGame();
   $('settings').classList.remove('hidden');
 }
 function closeSettings() { Sound.click(); $('settings').classList.add('hidden'); }
@@ -5561,7 +5572,12 @@ function applyLoadout() {
   r.bladeMat.map = k.folded ? (r.foldTex || (r.foldTex = foldedSteelTexture())) : null;
   r.bladeMat.needsUpdate = true;
   const km = r.katanaMats;
-  km.wrap.map = weaveTexture(cssHex(k.wrap || o.obi), 2); km.wrap.needsUpdate = true;
+  if (r.wrapHex !== (k.wrap || o.obi)) {             // only when it changes, and free the old one
+    r.wrapHex = k.wrap || o.obi;
+    // the first map is shared with the obi, which disposes of it itself
+    if (r.ownWrap) km.wrap.map.dispose();
+    km.wrap.map = r.ownWrap = weaveTexture(cssHex(r.wrapHex), 2); km.wrap.needsUpdate = true;
+  }
   tint(km.fitting, k.fitting); tint(km.grip, k.grip);
   f.paintBlade();
 }
@@ -7158,3 +7174,4 @@ setTimeout(() => {
     box.textContent = '⚠️ The 3D arena could not start (render loop did not run). Please reload, or try another browser.';
   }
 }, 1500);
+window.lastWarReady = true;   // tells the page's failsafe that the script arrived and ran
