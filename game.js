@@ -3919,7 +3919,13 @@ class Fighter {
     if (this.ext) { this.ext.update(0, this); return; }
     if (!this.rig) return;
     this.rig.group.position.set(this.x, this.y, 0);
-    this.rig.group.rotation.y = this.yaw;
+    let rot = this.yaw;
+    // Armoury turntable: rotate only the player's rig, only while the preview is engaged
+    if (this === Game.player && ArmouryPreview.blend > 0.001) {
+      const b = ArmouryPreview.blend, e = b * b * (3 - 2 * b);
+      rot += ArmouryPreview.spin * e;
+    }
+    this.rig.group.rotation.y = rot;
   }
   /* a downloaded skinned character replaces the procedural body, not the physics */
   attachExternalRig(ext) {
@@ -4839,6 +4845,15 @@ const Game = {
   training: false,
   hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
 };
+/* Armoury live preview: pull the camera in close on the player fighter and
+   rotate him slowly (turntable) while the panel is open, so the equipped
+   katana/outfit can be seen from every side. `blend` eases 0→1 on open and
+   back on close so the camera never pops. */
+const ArmouryPreview = {
+  active: false, blend: 0, spin: 0,
+  pos: new THREE.Vector3(), look: new THREE.Vector3(),
+  homePos: new THREE.Vector3(), homeLook: new THREE.Vector3()
+};
 if (webglOK) {
   buildWorld(); initParticles(); initPetals(); initEmbers(); Weather.init(); Breakables.init(); Crowd.init(); refreshEnvironment();
   Ambience.init();
@@ -5015,7 +5030,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (k === 'escape') {
-    if (!$('armoury').classList.contains('hidden')) { $('armoury').classList.add('hidden'); return; }
+    if (!$('armoury').classList.contains('hidden')) { closeArmoury(); return; }
     if (typeof StoryIntro !== 'undefined' && StoryIntro.active) { StoryIntro.skip(); return; }
     if (!$('help').classList.contains('hidden')) { Sound.click(); $('help').classList.add('hidden'); return; }
     if (!$('settings').classList.contains('hidden')) { closeSettings(); return; }
@@ -5030,6 +5045,7 @@ window.addEventListener('keydown', e => {
     // Enter on the how-to-play card must fold it, not start a fight
     const el = document.activeElement;
     if (el && el.closest && el.closest('.howto')) return;
+    if (!$('armoury').classList.contains('hidden')) return;   // Enter belongs to the armoury, not the fight button
     if (Game.mode === 'menu') startMatch();
     else if (Game.mode === 'over') startMatch();
   }
@@ -5188,6 +5204,11 @@ function startMatch() {
   // leave no trace of the last match's finishing-blow slow motion: it used to
   // survive exitToHome() and run the first 3.5 s of the NEW match at 35% speed
   cinematic = null; Game.timeScale = 1; Game.hitstopT = 0;
+  if (typeof ArmouryPreview !== 'undefined') {
+    ArmouryPreview.active = false;
+    $('armoury').classList.add('hidden');
+    const fh = $('footerHint'); if (fh) fh.classList.remove('hidden');
+  }
   if (!DIFFS[Game.diff]) Game.diff = 'normal';        // never build an AI from a missing preset
   Game.pWins = 0; Game.eWins = 0; Game.round = 1;
   Game.stats = { hits: 0, parries: 0, counters: 0, guardBreaks: 0, maxCombo: 0, focus: 0 };
@@ -5498,6 +5519,11 @@ function syncUnlockUI() {
   document.querySelectorAll('[data-arena]').forEach(b => b.classList.toggle('locked', !arenaOpen(b.dataset.arena)));
   const rec = $('armRecord');
   if (rec) rec.textContent = 'Duels won: ' + Progress.load().wins + '  ·  Best survival run: ' + Progress.load().best;
+  const eq = $('armEquipped');
+  if (eq) {
+    const k = Progress.equipped('katana'), o = Progress.equipped('outfit');
+    eq.innerHTML = 'Outfit <b>' + o.name + '</b> &nbsp;·&nbsp; Katana <b>' + k.name + '</b>';
+  }
 }
 function chooseItem(kind, id) {
   if (kind === 'arena') {
@@ -5510,9 +5536,27 @@ function chooseItem(kind, id) {
   syncUnlockUI();
   return true;
 }
-function openArmoury() { Sound.ensure(); syncUnlockUI(); $('armoury').classList.remove('hidden'); }
+function openArmoury() {
+  Sound.ensure();
+  ArmouryPreview.active = true;
+  ArmouryPreview.spin = 0;
+  // clear the home chrome out of the shot so only the fighter and the dojo remain
+  const m = $('menu'); if (m) m.classList.add('hidden');
+  const fh = $('footerHint'); if (fh) fh.classList.add('hidden');
+  syncUnlockUI();
+  $('armoury').classList.remove('hidden');
+}
+function closeArmoury() {
+  Sound.click();
+  ArmouryPreview.active = false;   // loop eases the camera back to the home view
+  $('armoury').classList.add('hidden');
+  if (Game.mode === 'menu') {
+    const m = $('menu'); if (m) m.classList.remove('hidden');
+    const fh = $('footerHint'); if (fh) fh.classList.remove('hidden');
+  }
+}
 $('btnArmoury').addEventListener('click', () => { Sound.click(); openArmoury(); });
-$('btnCloseArmoury').addEventListener('click', () => { Sound.click(); $('armoury').classList.add('hidden'); });
+$('btnCloseArmoury').addEventListener('click', () => closeArmoury());
 $('armoury').addEventListener('click', e => {
   const b = e && e.target && e.target.closest && e.target.closest('.arm-item');
   if (b && chooseItem(b.dataset.kind, b.dataset.id)) Sound.click();
@@ -6837,8 +6881,29 @@ function loop(now) {
     const homeDist = clamp(halfW / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect), wide ? 8 : 6.6, 22);
     const lookX = wide ? -halfW * 0.5 : 0;
     const sway = Math.sin(now * 0.00016) * (wide ? 2.1 : 1.2);
-    camera.position.set(lookX + sway, 1.72 + Math.sin(now * 0.00021) * 0.09, homeDist);
-    camera.lookAt(lookX, 1.12, -1.2);
+    const pv = ArmouryPreview;
+    // Ease the close-up in/out so the camera never pops when the Armoury opens/closes
+    pv.blend += ((pv.active ? 1 : 0) - pv.blend) * Math.min(1, realDt * 4);
+    if (pv.blend <= 0.001 && !pv.active) {
+      camera.position.set(lookX + sway, 1.72 + Math.sin(now * 0.00021) * 0.09, homeDist);
+      camera.lookAt(lookX, 1.12, -1.2);
+    } else {
+      pv.spin += realDt * 0.55 * pv.blend;   // slow turntable
+      const px = (Game.player && Game.player.x) || -2.2;
+      // Shift both the camera and its target sideways so the fighter renders clear of the docked panel
+      const pan = aspect > 1.7 ? 1.35 : (aspect > 1.25 ? 1.0 : 0);
+      pv.homePos.set(lookX + sway, 1.72 + Math.sin(now * 0.00021) * 0.09, homeDist);
+      pv.homeLook.set(lookX, 1.12, -1.2);
+      pv.pos.set(px + pan + Math.sin(now * 0.00042) * 0.05, 1.42 + Math.sin(now * 0.00021) * 0.03, 3.05);
+      pv.look.set(px + pan, 1.02, 0);
+      const e = pv.blend * pv.blend * (3 - 2 * pv.blend);   // smoothstep
+      pv.homePos.lerp(pv.pos, e);
+      pv.homeLook.lerp(pv.look, e);
+      camera.position.copy(pv.homePos);
+      camera.lookAt(pv.homeLook);
+    }
+    if (Game.player) Game.player.syncRig();   // applies the turntable rotation to the rig
+    if (Game.enemy) Game.enemy.syncRig();
     camState.init = false; cinematic = null; Game.timeScale = 1;
     Lens.render();
     framesRendered++;
