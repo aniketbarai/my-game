@@ -136,6 +136,7 @@
                   <button data-arena="sunset" class="diff-btn active" title="Sunset dojo">Sunset</button>
                   <button data-arena="day" class="diff-btn" title="Bamboo grove in daylight">Day</button>
                   <button data-arena="night" class="diff-btn" title="Moonlit castle at night">Night</button>
+                  <button data-arena="snow" class="diff-btn" title="Winter courtyard: win 3 duels">Snow</button>
                 </div>
               </div>
 
@@ -143,6 +144,7 @@
                 <span class="diff-label">Mode</span>
                 <div class="difficulty" id="modes">
                   <button id="btnModeDuel" class="diff-btn active" title="Fight the ronin">Duel</button>
+                  <button id="btnModeSurvival" class="diff-btn" title="Endless challengers, your wounds carry over">Survival</button>
                   <button id="btnModeTraining" class="diff-btn" title="Practise with no timer and no score">Practice</button>
                 </div>
               </div>
@@ -151,6 +153,7 @@
             <div class="home-actions">
               <p class="home-summary" id="homeSummary">You versus the Ronin &nbsp;·&nbsp; Sunset dojo &nbsp;·&nbsp; first to 2 rounds</p>
               <button id="btnFight" class="btn-primary btn-home">FIGHT<span class="btn-key">ENTER</span></button>
+              <button id="btnArmoury" class="btn-ghost btn-story" type="button">ARMOURY &nbsp;·&nbsp; KATANAS &amp; OUTFITS</button>
               <button id="btnTutorial" class="btn-ghost btn-story" type="button">BEGINNER TUTORIAL</button>
               <button id="btnStory" class="btn-ghost btn-story" type="button">PLAY STORY INTRO &nbsp;·&nbsp; CHAPTER 1</button>
             </div>
@@ -215,6 +218,7 @@
               <button data-arena="sunset" class="active">SUNSET</button>
               <button data-arena="day">DAY</button>
               <button data-arena="night">NIGHT</button>
+              <button data-arena="snow">SNOW</button>
             </div>
           </div>
 
@@ -293,8 +297,29 @@
           <h1 id="goTitle">VICTORY</h1>
           <p class="tagline" id="goSub">The Ronin falls.</p>
           <div class="go-stats" id="goStats"></div>
+          <p class="go-unlock" id="goUnlock" role="status"></p>
+          <button id="btnReplay" class="btn-ghost hidden">⟲ &nbsp;WATCH THE FINAL BLOW</button>
           <button id="btnRematch" class="btn-primary">⚔️ &nbsp;REMATCH</button>
           <button id="btnMenu" class="btn-ghost">⌂ &nbsp;BACK TO HOME</button>
+        </div>
+      </div>
+
+      <!-- Final-blow replay controls -->
+      <div id="replayBar" class="replay-bar hidden">
+        <span class="replay-tag">FINAL BLOW · <b id="replayAngle"></b></span>
+        <button id="btnReplayAngle" class="btn-ghost" type="button">NEW ANGLE <kbd>Space</kbd></button>
+        <button id="btnReplayDone" class="btn-ghost" type="button">DONE <kbd>Esc</kbd></button>
+      </div>
+
+      <!-- Armoury: unlocked katanas, outfits and arenas -->
+      <div id="armoury" class="overlay armoury hidden">
+        <div class="panel">
+          <div class="panel-badge">ARMOURY</div>
+          <p class="tagline" id="armRecord"></p>
+          <h3>Katana</h3><div class="arm-grid" id="arm-katana"></div>
+          <h3>Outfit</h3><div class="arm-grid" id="arm-outfit"></div>
+          <h3>Arena</h3><div class="arm-grid" id="arm-arena"></div>
+          <button id="btnCloseArmoury" class="btn-primary">DONE</button>
         </div>
       </div>
 

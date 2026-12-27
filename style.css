@@ -969,3 +969,23 @@ ul.controls-list li{display:flex;justify-content:space-between;align-items:cente
 .tutorial.hidden{display:none;}
 .tutorial b{color:#fbbf24;}
 .tutorial em{font-style:normal;font-weight:800;font-size:18px;min-height:22px;}
+
+/* ---- unlockables, survival and final-blow replay ---- */
+.go-unlock{color:#fbbf24;font-weight:700;margin:0 0 10px;}
+.go-unlock:empty{display:none;}
+#gameover #btnReplay.hidden{display:none;}
+button.locked{opacity:.55;}
+.armoury{overflow:auto;z-index:30;}
+.armoury .panel{max-width:620px;max-height:100%;overflow:auto;}
+.armoury h3{margin:10px 0 6px;font-family:'Orbitron',sans-serif;font-size:12px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase;}
+.arm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.arm-item{text-align:left;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#14142a;color:#e2e8f0;cursor:pointer;font-family:inherit;}
+.arm-item small{display:block;color:var(--muted);font-size:11px;}
+.arm-item.active{border-color:var(--cyan);box-shadow:0 0 12px rgba(34,211,238,.35);}
+.arm-item.locked{cursor:default;}
+#armoury .btn-primary{margin-top:14px;}
+.replay-bar{position:absolute;left:0;right:0;bottom:0;z-index:25;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;padding:16px;background:linear-gradient(transparent,rgba(0,0,0,.85));}
+.replay-bar.hidden{display:none;}
+.replay-bar .btn-ghost{width:auto;margin:0;padding:8px 16px;}
+.replay-tag{font-family:'Orbitron',sans-serif;font-size:12px;letter-spacing:.14em;color:#e2e8f0;}
+#app:has(#replayBar:not(.hidden)) :is(.footer-hint,#btnPause,#btnExit){display:none;}
