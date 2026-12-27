@@ -110,20 +110,35 @@ const Sound = {
     }
     this.noise(0.045, (vol || 0.18) * 0.75, baseFreq * 3.4, 2.4);
   },
-  whoosh() { this.noise(0.16, 0.25, 900, 0.7); },
-  clang(x) { this.metalRing(rand(1180, 1460), 0.26, 0.22, x); },
+  /* air cut by a passing blade: swells, peaks in pitch, then falls away */
+  sweep(dur, vol, low, high, q) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime, len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q || 1.6;
+    f.frequency.setValueAtTime(low, t);
+    f.frequency.exponentialRampToValueAtTime(high, t + dur * 0.55);
+    f.frequency.exponentialRampToValueAtTime(low * 0.8, t + dur);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.5);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f).connect(g).connect(this.bus('sfx') || this.ctx.destination); src.start(t);
+  },
+  clang(x) { this.metalRing(rand(1180, 1460), 0.26, 0.22, x); this.tone(rand(150, 180), 0.09, 'sine', 0.18, 70); },
   parry(x) { this.metalRing(rand(1680, 1860), 0.58, 0.30, x); this.noise(0.06, 0.16, 4200, 2.8); },
-  hit(x) { this.noise(0.12, 0.3, rand(420, 620), 0.8); this.tone(rand(135, 175), 0.12, 'sine', 0.25, 65); if (x !== undefined) this.noise(0.07, 0.09, 260, 0.6); },
+  hit(x) { this.tone(78, 0.18, 'sine', 0.22, 38); this.noise(0.12, 0.3, rand(420, 620), 0.8); this.tone(rand(135, 175), 0.12, 'sine', 0.25, 65); if (x !== undefined) this.noise(0.07, 0.09, 260, 0.6); },
   bloodHit(x) { this.noise(0.18, 0.35, rand(310, 420), 0.6); this.tone(rand(108, 132), 0.16, 'sine', 0.3, 52); this.noise(0.1, 0.16, rand(1500, 2100), 1.5); },
   ko() { this.tone(90, 0.6, 'sawtooth', 0.3, 40); this.noise(0.5, 0.3, 300, 0.5); },
   jump() { this.tone(300, 0.12, 'sine', 0.08, 520); },
   click() { this.tone(rand(660, 740), 0.045, 'triangle', 0.07, 520); },
   /* --- combat --- */
   swing(kind) {
-    if (kind === 'heavy' || kind === 'overhead') { this.noise(0.3, 0.3, rand(380, 460), 0.6); this.tone(150, 0.22, 'triangle', 0.07, 90); }
-    else if (kind === 'dash') { this.noise(0.22, 0.26, rand(1350, 1650), 0.9); }
-    else if (kind === 'low') { this.noise(0.18, 0.22, rand(580, 700), 0.7); }
-    else this.noise(0.15, 0.22, rand(920, 1100), 0.8);
+    if (kind === 'heavy' || kind === 'overhead') { this.sweep(0.36, 0.5, 180, 900, 1.3); this.tone(150, 0.22, 'triangle', 0.05, 90); }
+    else if (kind === 'dash') this.sweep(0.24, 0.42, 600, 2600);
+    else if (kind === 'low') this.sweep(0.22, 0.4, 260, 1300);
+    else this.sweep(0.19, 0.38, rand(420, 520), rand(1700, 2100));
   },
   whiff() { this.noise(0.12, 0.1, rand(2000, 2400), 1.2); },
   fail() { this.tone(220, 0.09, 'triangle', 0.06, 150); },
@@ -149,6 +164,52 @@ const Sound = {
       if (land) this.noise(0.1, 0.16, rand(260, 340), 0.7);
       else this.noise(0.055, rand(0.045, 0.065), rand(650, 1180), rand(1.1, 1.6));
     }
+  },
+  /* a crowd "ohh": several detuned voices through two vowel formants */
+  cheer(x, strength) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (t - (this._cheerAt || -9) < 0.8) return;        // one roar at a time
+    this._cheerAt = t;
+    const dest = this.destFor(x, 'sfx'); if (!dest) return;
+    const dur = 0.7 + 0.4 * (strength || 1);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.09 * (strength || 1), t + 0.16);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.connect(dest);
+    const mouth = [620, 1050].map(hz => {
+      const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = hz; f.Q.value = 4;
+      f.connect(g); return f;
+    });
+    for (let i = 0; i < 7; i++) {
+      const o = this.ctx.createOscillator(), hz = rand(130, 290);
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(hz, t);
+      o.frequency.linearRampToValueAtTime(hz * rand(1.1, 1.3), t + dur * 0.35);
+      o.frequency.linearRampToValueAtTime(hz * 0.85, t + dur);
+      mouth.forEach(f => o.connect(f));
+      o.start(t + rand(0, 0.08)); o.stop(t + dur);
+    }
+  },
+  chirp() {
+    const f = rand(2600, 3600), x = rand(-6, 6);
+    [0, 0.11, 0.2].forEach(d => this.note(f * rand(0.9, 1.15), d, 0.07, 'sine', 0.035, f * 1.35, x));
+  },
+  crow() { const x = rand(-6, 6); [0, 0.3].forEach(d => this.note(620, d, 0.2, 'sawtooth', 0.03, 430, x)); },
+  cricket() {
+    const x = rand(-6, 6), f = rand(4100, 4700);
+    for (let i = 0; i < 4; i++) this.note(f, i * 0.055, 0.03, 'sine', 0.02, f, x);
+  },
+  /* one short pitched note, scheduled on the audio clock and placed left/right */
+  note(freq, delay, dur, type, vol, slideTo, x) {
+    if (!this.ctx || this.muted) return;
+    const dest = this.destFor(x, 'sfx'); if (!dest) return;
+    const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(dest); o.start(t); o.stop(t + dur + 0.02);
   },
   // realistic layered palm clap for cheering crowd supporters
   clap(x, vol) {
@@ -212,6 +273,32 @@ const Sound = {
 
   /* --- mix --- */
   volumes: { master: 0.9, sfx: 0.9, music: 0.5 },
+  /* everything ends in one compressor, so stacked hits never distort */
+  output() {
+    if (this._out) return this._out;
+    if (typeof this.ctx.createDynamicsCompressor !== 'function') return this.ctx.destination;
+    const c = this.ctx.createDynamicsCompressor();
+    c.threshold.value = -14; c.knee.value = 8; c.ratio.value = 6; c.attack.value = 0.003; c.release.value = 0.22;
+    c.connect(this.ctx.destination);
+    return (this._out = c);
+  },
+  /* a short, dull echo off the courtyard walls */
+  addEcho(from) {
+    if (typeof this.ctx.createConvolver !== 'function') return;
+    const rate = this.ctx.sampleRate, len = Math.floor(rate * 0.9);
+    const ir = this.ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      let soft = 0;
+      for (let i = Math.floor(rate * 0.018); i < len; i++) {
+        soft = soft * 0.55 + (Math.random() * 2 - 1) * 0.45;
+        d[i] = soft * Math.pow(1 - i / len, 3);
+      }
+    }
+    const room = this.ctx.createConvolver(), wet = this.ctx.createGain();
+    room.buffer = ir; wet.gain.value = 0.22;
+    from.connect(room); room.connect(wet); wet.connect(this.output());
+  },
   bus(kind) {
     if (!this.ctx) return null;
     if (!this._bus) this._bus = {};
@@ -220,7 +307,8 @@ const Sound = {
       g.gain.value = kind === 'music' ? this.volumes.music * this.volumes.master
                   : kind === 'amb' ? 0.35 * this.volumes.master
                   : this.volumes.sfx * this.volumes.master;
-      g.connect(this.ctx.destination);
+      g.connect(this.output());
+      if (kind === 'sfx') this.addEcho(g);
       this._bus[kind] = g;
     }
     return this._bus[kind];
@@ -255,7 +343,9 @@ const Sound = {
   startMusic() {
     if (!this.ctx || this._music) return;
     const bus = this.bus('music'); if (!bus) return;
-    const scale = [220, 246.94, 293.66, 329.63, 392, 440, 493.88];
+    // two four-bar phrases in a Japanese-flavoured scale; 0 is a rest
+    const A = 220, Bb = 233.08, D = 293.66, E = 329.63, F = 349.23, a = 440;
+    const tune = [A,0,D,E, F,E,D,0, E,0,Bb,A, D,0,0,0,  a,0,F,E, F,E,D,Bb, A,Bb,D,0, A,0,0,0];
     const taiko = (t, vol) => {
       const o = this.ctx.createOscillator(), g = this.ctx.createGain();
       o.type = 'sine'; o.frequency.setValueAtTime(96, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.22);
@@ -274,11 +364,15 @@ const Sound = {
     const step = () => {
       if (!this._music || !this.ctx) return;
       const t = this.ctx.currentTime + 0.05;
+      const p = Game.player, e = Game.enemy;
+      const tense = Game.mode === 'fight' && !Game.training && p && e && Math.min(p.hp, e.hp) < 35;
       if (beat % 4 === 0) taiko(t, 0.5);
       if (beat % 8 === 6) taiko(t + 0.18, 0.25);
-      if (Math.random() < 0.55) koto(t + (beat % 2 ? 0.16 : 0), scale[Math.floor(Math.random() * scale.length)], 0.16);
+      if (tense && beat % 2 === 0) taiko(t + 0.2, 0.3);
+      const f = tune[beat % tune.length];
+      if (f) koto(t, f, 0.18);
       beat++;
-      this._musicTimer = setTimeout(step, 620);
+      this._musicTimer = setTimeout(step, tense ? 310 : 420);
     };
     this._music = true; step();
   },
@@ -365,7 +459,6 @@ const Sound = {
   defeat() {
     [0, 0.16, 0.36].forEach((dt, i) => setTimeout(() => this.tone([330, 262, 196][i], 0.8, 'sine', 0.16, [262, 196, 147][i]), dt * 1000));
   },
-  announce() { this.tone(880, 0.16, 'triangle', 0.1); this.noise(0.1, 0.08, 900, 1.2); }
 };
 
 /* ================= Helpers ================= */
@@ -613,6 +706,13 @@ const Ambience = {
       this.seeds.forEach(([x, y, z, ph], i) => p.setXYZ(i,
         x + Math.sin(t * 0.4 + ph) * 0.8, y + Math.sin(t * 0.9 + ph * 2) * 0.3, z + Math.cos(t * 0.3 + ph) * 0.6));
       p.needsUpdate = true;
+    }
+    // wildlife, only while a match is running
+    this.call = (this.call === undefined ? 2 : this.call) - dt;
+    if (this.call <= 0 && Game.mode === 'fight') {
+      if (arena === 'day') { if (Math.random() < 0.8) Sound.chirp(); else Sound.crow(); this.call = rand(1.5, 5); }
+      else if (arena === 'night') { Sound.cricket(); this.call = rand(0.4, 1.4); }
+      else { Sound.crow(); this.call = rand(7, 16); }
     }
     const L = scene.userData.lights, base = (ARENAS[arena] || ARENAS.sunset).lantern;
     if (L && L.lantern) L.lantern.intensity = base * (1 + 0.07 * Math.sin(t * 11) + 0.05 * Math.sin(t * 23.7));
@@ -3481,6 +3581,7 @@ const Crowd = {
     });
   },
   cheer(side, amount) {
+    if (amount >= 0.9) Sound.cheer(side === 'player' ? -3.4 : 3.4, amount);
     if (side === 'player') this.boostPlayer = Math.max(this.boostPlayer, amount || 1.0);
     else if (side === 'enemy') this.boostEnemy = Math.max(this.boostEnemy, amount || 1.0);
   },
@@ -3773,6 +3874,7 @@ class Fighter {
   startVictory() {
     if (this.dead || this.state === 'knockdown' || this.state === 'getup') return false;
     this.state = 'victory'; this.stateT = 0; this.blocking = false; this.vx = 0;
+    Sound.sheathe();
     return true;
   }
   startDodge() {
