@@ -447,7 +447,7 @@ const AdaptivePerf = {
 };
 
 const ARENAS = {
-  sunset: { label: 'Sunset', sun: 0xffcf9a, sunI: 1.35, hemiSky: 0xb9c4f0, hemiI: 0.8, amb: 0.18,
+  sunset: { label: 'Sunset', sun: 0xffcf9a, sunI: 1.75, hemiSky: 0xaab6e0, hemiI: 0.62, amb: 0.14,
             fog: 0x9b5f52, fogNear: 24, fogFar: 115, sky: 0xffffff, exposure: 1.05, lantern: 1.5, sunDisc: 0xffe9b0 },
   day:    { label: 'Daylight', sun: 0xfff4dc, sunI: 1.85, hemiSky: 0xcfe4ff, hemiI: 1.05, amb: 0.3,
             fog: 0xa9c3bb, fogNear: 34, fogFar: 150, sky: 0xffffff, exposure: 1.0, lantern: 0.35, sunDisc: 0xffffff },
@@ -1058,7 +1058,7 @@ function buildWorld() {
   const stoneBump = makeBumpTexture('stone', 2, 2);
   const woodM = new THREE.MeshStandardMaterial({ map: woodTexture(), bumpMap: woodBump, bumpScale: 0.03, color: 0x9a6a45, roughness: 0.9 });
   const darkWood = new THREE.MeshStandardMaterial({ map: woodTexture(), bumpMap: woodBump, bumpScale: 0.035, color: 0x4a2f22, roughness: 0.92 });
-  const redLacquer = new THREE.MeshStandardMaterial({ color: 0xb31d24, roughness: 0.42, metalness: 0.12 });
+  const redLacquer = new THREE.MeshStandardMaterial({ color: 0x8c2a22, roughness: 0.55, metalness: 0.08, map: woodTexture(), bumpMap: woodBump, bumpScale: 0.02 });
   const stoneM = new THREE.MeshStandardMaterial({ map: stoneTexture(), bumpMap: stoneBump, bumpScale: 0.045, color: 0x9aa0a6, roughness: 0.95 });
   const plaster = mat(0xefe6d6, 0.92);
   const roofM = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.72, metalness: 0.18 });
@@ -1159,7 +1159,7 @@ function buildWorld() {
   /* ================= bamboo, hanging lanterns ================= */
   scene.userData.wind = scene.userData.wind || [];      // anything that bends in the wind
   (function bambooGrove() {
-    const caneM = new THREE.MeshStandardMaterial({ color: 0x6f8f3a, roughness: 0.72 });
+    const caneM = new THREE.MeshStandardMaterial({ color: 0x646e3c, roughness: 0.8 });
     const leafM = new THREE.MeshStandardMaterial({ color: 0x3f5f28, roughness: 0.85, side: THREE.DoubleSide });
     for (let c = 0; c < 3; c++) {
       const bx = c === 0 ? -17 : c === 1 ? 18 : -21, bz = c === 0 ? -6 : c === 1 ? -8 : 6;
@@ -1430,8 +1430,8 @@ function buildWorld() {
   sakura(-15, -14, 1.25); sakura(16, -15, 1.15);
 
   /* ---- bamboo grove ---- */
-  const bambooMat = mat(0x3f7d43, 0.8);
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x4f9a52, side: THREE.DoubleSide, roughness: 0.9 });
+  const bambooMat = mat(0x4c5a34, 0.85);
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x55693a, side: THREE.DoubleSide, roughness: 0.9 });
   for (let i = 0; i < 22; i++) {
     const bx = rand(-26, 26), bz = rand(-24, -16), h = rand(5, 8.5);
     const pivot = new THREE.Group();
@@ -2877,6 +2877,64 @@ const Physics = {
   }
 };
 
+/* ================= Rapier rigid bodies for debris =================
+   Only the splintered barrel pieces are simulated here; blade hit detection and
+   fighter movement stay in game code. If the library is missing or fails to
+   start, Breakables falls back to its own simple integrator. */
+const RapierWorld = {
+  world: null, fighters: [], acc: 0,
+  init() {
+    const R = (typeof window !== 'undefined') && window.RAPIER;
+    if (!R || this.world) return Promise.resolve(!!this.world);
+    return R.init().then(() => {
+      const world = new R.World({ x: 0, y: -Physics.GRAVITY * 0.6, z: 0 });
+      world.timestep = Physics.FIXED_DT;
+      // ground mesh follows the same height function the fighters walk on
+      const verts = [], tris = [], N = 64;
+      for (let i = 0; i <= N; i++) {
+        const x = -16 + i * 0.5, y = Physics.sampleGround(x, 0).y;
+        verts.push(x, y, -12, x, y, 12);
+        if (i < N) { const a = i * 2; tris.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+      }
+      world.createCollider(R.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(tris))
+        .setFriction(0.85));
+      // one kinematic capsule per fighter, so feet and falling bodies shove the wreckage
+      this.fighters = [0, 1].map(() => {
+        const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -20, 0));
+        world.createCollider(R.ColliderDesc.capsule(0.55, 0.24), body);
+        return body;
+      });
+      this.world = world;
+      return true;
+    }).catch(e => { console.warn('[physics] Rapier unavailable', e); return false; });
+  },
+  addPiece(d, size) {
+    const R = window.RAPIER;
+    const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic()
+      .setTranslation(d.x, d.y, d.z)
+      .setLinvel(d.vx, d.vy, d.vz)
+      .setAngvel({ x: d.vrx, y: d.vry, z: d.vrx * 0.5 })
+      .setCcdEnabled(true));
+    this.world.createCollider(R.ColliderDesc.cuboid(size[0] / 2, size[1] / 2, size[2] / 2)
+      .setRestitution(PHYS_MATS.wood.restitution).setFriction(PHYS_MATS.wood.friction).setDensity(0.7), body);
+    return body;
+  },
+  remove(body) { if (this.world && body) this.world.removeRigidBody(body); },
+  step(dt) {
+    if (!this.world) return;
+    this.acc = Math.min(0.1, this.acc + dt);
+    while (this.acc >= Physics.FIXED_DT - 1e-6) {
+      [Game.player, Game.enemy].forEach((f, i) => {
+        if (!f) return;
+        const down = f.dead || f.state === 'knockdown';
+        this.fighters[i].setNextKinematicTranslation({ x: f.x, y: down ? f.y + 0.2 : f.y + 0.82, z: 0 });
+      });
+      this.world.step();
+      this.acc -= Physics.FIXED_DT;
+    }
+  }
+};
+
 /* ================= Breakable Environmental Props & Debris ================= */
 const Breakables = {
   items: [],
@@ -2912,6 +2970,7 @@ const Breakables = {
     for (let i = 0; i < this.debris.length; i++) {
       const d = this.debris[i];
       if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
+      RapierWorld.remove(d.body);
     }
     this.debris.length = 0;
   },
@@ -2923,7 +2982,7 @@ const Breakables = {
     Sound.noise(0.18, 0.24, 340, 0.8);
     spawnDust(item.x, 10, 1.1);
     const chunkMat = new THREE.MeshStandardMaterial({ color: 0x6e4423, roughness: 0.9 });
-    const count = 8;
+    const count = RapierWorld.world ? 16 : 8;
     for (let i = 0; i < count; i++) {
       const d = {
         x: item.x + rand(-0.18, 0.18), y: rand(0.18, 0.62), z: item.z + rand(-0.18, 0.18),
@@ -2934,8 +2993,10 @@ const Breakables = {
         vrx: rand(-9, 9), vry: rand(-9, 9),
         life: 6.5, mesh: null, layer: PHYS_LAYERS.DEBRIS
       };
+      const size = [rand(0.08, 0.22), rand(0.04, 0.11), rand(0.18, 0.36)];
+      if (RapierWorld.world) d.body = RapierWorld.addPiece(d, size);
       if (webglOK && scene) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(rand(0.08, 0.22), rand(0.04, 0.11), rand(0.18, 0.36)), chunkMat);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), chunkMat);
         m.position.set(d.x, d.y, d.z); m.castShadow = true;
         scene.add(m); d.mesh = m;
       }
@@ -2955,12 +3016,20 @@ const Breakables = {
     return hit;
   },
   update(dt) {
+    RapierWorld.step(dt);
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i];
       d.life -= dt;
       if (d.life <= 0) {
         if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
+        RapierWorld.remove(d.body);
         this.debris.splice(i, 1);
+        continue;
+      }
+      if (d.body) {
+        const t = d.body.translation(), q = d.body.rotation();
+        d.x = t.x; d.y = t.y; d.z = t.z;
+        if (d.mesh) { d.mesh.position.set(t.x, t.y, t.z); d.mesh.quaternion.set(q.x, q.y, q.z, q.w); }
         continue;
       }
       const g = Physics.sampleGround(d.x, d.z);
@@ -3085,8 +3154,8 @@ const Crowd = {
   clapT: 0,
   init() {
     if (!webglOK || !scene) return;
-    const playerRobes = [0x1f3557, 0x26416b, 0x2c4a6e, 0x1a2a44, 0x334f6d];
-    const enemyRobes  = [0x5c1a20, 0x6e2323, 0x3b1e22, 0x4d1d1f, 0x7a2a26];
+    const playerRobes = [0x1d2737, 0x263245, 0x2d3a4a, 0x181f2c, 0x34404f];
+    const enemyRobes  = [0x3f2022, 0x4a2826, 0x2e1d1f, 0x382021, 0x53302a];
     const skinTones   = [0xe0b18e, 0xd49f79, 0xe6bb9a, 0xc8926d, 0xb07850];
     const obiColours  = [0xc29b4a, 0x9a5b32, 0x7b8a5a, 0x5d6a8c];
 
@@ -5904,9 +5973,9 @@ function loop(now) {
   updateCinematic(realDt);
   updateFocus(realDt);
   if (typeof AdaptivePerf !== 'undefined') AdaptivePerf.sample(realDt);
-  if (paused) { renderer.render(scene, camera); return; }
+  if (paused) { Lens.render(); return; }
   Game.time += dt;
-  if (Game.hitstopT > 0) { Game.hitstopT -= dt; renderer.render(scene, camera); return; }
+  if (Game.hitstopT > 0) { Game.hitstopT -= dt; Lens.render(); return; }
 
   if (Game.mode === 'fight' || Game.mode === 'intro' || Game.mode === 'roundEnd') {
     readPlayerInput();
@@ -5970,7 +6039,7 @@ function loop(now) {
   if (Game.mode === 'story' && StoryIntro.active) {
     StoryIntro.update(realDt, now);
     camState.init = false; cinematic = null; Game.timeScale = 1;
-    renderer.render(scene, camera);
+    Lens.render();
     framesRendered++;
     return;
   }
@@ -5988,7 +6057,7 @@ function loop(now) {
     camera.position.set(lookX + sway, 1.72 + Math.sin(now * 0.00021) * 0.09, homeDist);
     camera.lookAt(lookX, 1.12, -1.2);
     camState.init = false; cinematic = null; Game.timeScale = 1;
-    renderer.render(scene, camera);
+    Lens.render();
     framesRendered++;
     updateHUD();
     return;
@@ -6067,16 +6136,73 @@ function loop(now) {
     if (L.lanternR) L.lanternR.intensity = baseL * (1 + Math.sin(now * 0.011 + 2.2) * 0.07 + Math.sin(now * 0.021) * 0.04);
   }
 
-  renderer.render(scene, camera);
+  Lens.render();
   framesRendered++;
   updateHUD();
 }
+/* ================= Depth of field =================
+   Softens whatever is behind the fighters, like a camera lens, so they stand out
+   from the crowd and scenery. Skipped on Low quality and without WebGL2. */
+const Lens = {
+  target: null, quad: null, cam: null, size: null,
+  init() {
+    if (!renderer.capabilities || !renderer.capabilities.isWebGL2) return false;
+    this.size = new THREE.Vector2();
+    this.target = new THREE.WebGLRenderTarget(4, 4);
+    this.target.texture.encoding = THREE.sRGBEncoding;   // tone-mapped, display-ready pixels
+    this.target.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tColor: { value: this.target.texture }, tDepth: { value: this.target.depthTexture },
+        texel: { value: new THREE.Vector2() }, near: { value: 0.1 }, far: { value: 200 },
+        focus: { value: 8 }, radius: { value: 4 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: [
+        'uniform sampler2D tColor; uniform sampler2D tDepth; uniform vec2 texel;',
+        'uniform float near, far, focus, radius; varying vec2 vUv;',
+        'float blurAt(vec2 uv){ float d = texture2D(tDepth, uv).x;',
+        '  float z = (near * far) / (far - d * (far - near));',
+        '  return smoothstep(focus + 2.0, focus + 14.0, z); }',
+        'void main(){',
+        '  float b = blurAt(vUv); vec3 sum = texture2D(tColor, vUv).rgb; float n = 1.0;',
+        '  for (int i = 1; i <= 16; i++) {',
+        '    float a = float(i) * 2.39996; float r = sqrt(float(i) / 16.0) * radius * b;',
+        '    vec2 uv = vUv + vec2(cos(a), sin(a)) * r * texel;',
+        '    float w = blurAt(uv);',   // sharp foreground must not bleed into the blur
+        '    sum += texture2D(tColor, uv).rgb * w; n += w; }',
+        '  gl_FragColor = vec4(sum / n, 1.0); }'
+      ].join('\n'),
+      depthTest: false, depthWrite: false
+    });
+    this.quad = new THREE.Scene();
+    this.quad.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+    this.mat = mat;
+    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    return true;
+  },
+  render() {
+    if (quality === 'low' || (!this.target && !this.init())) { renderer.render(scene, camera); return; }
+    renderer.getDrawingBufferSize(this.size);
+    const w = Math.round(this.size.x * 1.25), h = Math.round(this.size.y * 1.25);  // supersample for clean edges
+    if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
+    const u = this.mat.uniforms;
+    u.texel.value.set(1 / w, 1 / h);
+    u.radius.value = h * 0.006;
+    u.near.value = camera.near; u.far.value = camera.far;
+    u.focus.value = Math.hypot(camera.position.z, camera.position.x - (Game.player && Game.enemy ? (Game.player.x + Game.enemy.x) / 2 : 0));
+    renderer.setRenderTarget(this.target);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    renderer.render(this.quad, this.cam);
+  }
+};
+
 /* ---- Boot: nothing may prevent the render loop from starting ---- */
 let framesRendered = 0;
 function boot() {
   try { resizeRenderer(); } catch (e) { console.warn('resize failed', e); }
   if (!webglOK) return;
   try { frameCamera(); } catch (e) {}
+  RapierWorld.init();
   requestAnimationFrame(loop);
 }
 // Keep the canvas correctly sized inside iframes / on mobile URL-bar changes

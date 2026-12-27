@@ -185,6 +185,12 @@ banding. The far distance is four silhouette ridgelines left to the fog instead 
 domes, so the haze does the aerial perspective. Nothing here touches gameplay: the arena is pure
 scenery, and the fighters, physics and combat code are untouched.
 
+## Rapier debris and depth of field
+
+- Splintered barrels are rigid bodies simulated by Rapier (`vendor/rapier.min.js`, Apache-2.0). Blade hit
+  detection and fighter movement are unchanged. Check with `node tools/rapier.js`.
+- Scenery behind the fighters is softly blurred on Medium and High quality (WebGL2 only).
+
 ## Branding
 
 | File | Use |

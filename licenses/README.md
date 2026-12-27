@@ -9,6 +9,7 @@ license steward rather than retyped here).
 | File | Covers | License |
 |---|---|---|
 | `three.js-MIT.txt` | `three.min.js`, `vendor/GLTFLoader.js`, `vendor/DRACOLoader.js`, `vendor/SkeletonUtils.js` | MIT — three.js authors (r128) |
+| `rapier-Apache-2.0.txt` | `vendor/rapier.min.js` (@dimforge/rapier3d-compat 0.21.0) | Apache-2.0 — Dimforge |
 | `CesiumMan-CC-BY-4.0.txt` | `tools/fixtures/CesiumMan.glb` — **test fixture only**, never rendered in the game | CC BY 4.0 — © 2017 Cesium |
 
 Everything else the game draws (world, characters, katana, weather, particles) is original
