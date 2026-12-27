@@ -36,7 +36,7 @@ function fakeEl(id) {
       offsetWidth: 0,
       clientWidth: 1280, clientHeight: 720,
     };
-    if (['paused', 'hud', 'help', 'gameover', 'webglError', 'announce', 'combo', 'exitConfirm', 'btnExit', 'armoury', 'replayBar'].includes(id)) el.classList._s.add('hidden');
+    if (['paused', 'hud', 'help', 'gameover', 'webglError', 'announce', 'combo', 'exitConfirm', 'btnExit', 'armoury', 'replayBar', 'help', 'settings', 'loader'].includes(id)) el.classList._s.add('hidden');
     elements[id] = el;
   }
   return elements[id];
@@ -2090,6 +2090,21 @@ console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TES
   assert.strictEqual(Tut.active, false);
   assert.strictEqual(G.training, false);
   console.log('PASS  the beginner tutorial can be completed and leaves practice mode on exit');
+}
+
+/* production audit regressions */
+{
+  const T = global.__T, assert = require('assert'), G = T.Game;
+  const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  const code = vercel.headers.find(h => h.source.indexOf('game') >= 0);
+  assert.ok(/must-revalidate/.test(code.headers[0].value), 'a deploy could pair new HTML with a stale game.js');
+  T.exitToHome(); T.pickMode(false, false); T.startMatch();
+  global.__key('keydown', 'j'); global.__key('keyup', 'j');
+  T.startMatch();
+  for (let i = 0; i < 3; i++) frame(1);
+  assert.strictEqual(G.mode, 'intro');
+  T.exitToHome();
+  console.log('PASS  production audit: cache headers and clean rematch');
 }
 
 /* survival, final-blow replay and unlockables */

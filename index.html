@@ -126,6 +126,15 @@
     <p class="loader-credit">Designed &amp; built by <b>Aniket Barai</b></p>
   </div>
 
+<script>
+  /* if the game script never arrives or dies on the way up, say so instead of loading for ever */
+  setTimeout(function () {
+    if (window.lastWarReady) return;
+    var tip = document.getElementById('loaderTip');
+    if (tip) { tip.id = 'loaderFailed'; tip.textContent = 'The game did not load. Check your connection and refresh the page.'; }
+  }, 20000);
+</script>
+
 <div id="app">
 
   <!-- Desktop-only gate: phones and tablets get this card instead of the game -->
