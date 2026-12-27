@@ -26,6 +26,10 @@ Append `?gate=1` to the URL on a desktop to preview that card.
    how-to-play card in the bottom-right corner while you decide.
 3. Win **2 rounds** to take the match. From the result screen: rematch, or back to home.
 
+## Beginner tutorial
+
+**Beginner tutorial** on the home screen teaches move, attack, block, parry and heavy attack on the practice dummy.
+
 ## Controls
 
 Pick **Simple** (default) or **Classic** under Settings → Controls. The pause menu lists the active keys.

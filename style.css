@@ -961,3 +961,11 @@ ul.controls-list li{display:flex;justify-content:space-between;align-items:cente
 .controls-list kbd{white-space:nowrap;}
 .pause-controls{margin:10px 0;}
 #paused .pause-panel{max-height:94vh;overflow-y:auto;}
+
+/* beginner tutorial card */
+.tutorial{position:absolute;top:150px;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;
+  display:flex;flex-direction:column;align-items:center;gap:4px;width:min(90%,440px);padding:10px 16px;text-align:center;
+  background:rgba(12,10,18,.82);border:1px solid rgba(251,191,36,.35);border-radius:12px;color:#e5e7eb;font-size:14px;}
+.tutorial.hidden{display:none;}
+.tutorial b{color:#fbbf24;}
+.tutorial em{font-style:normal;font-weight:800;font-size:18px;min-height:22px;}

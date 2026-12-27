@@ -151,6 +151,7 @@
             <div class="home-actions">
               <p class="home-summary" id="homeSummary">You versus the Ronin &nbsp;·&nbsp; Sunset dojo &nbsp;·&nbsp; first to 2 rounds</p>
               <button id="btnFight" class="btn-primary btn-home">FIGHT<span class="btn-key">ENTER</span></button>
+              <button id="btnTutorial" class="btn-ghost btn-story" type="button">BEGINNER TUTORIAL</button>
               <button id="btnStory" class="btn-ghost btn-story" type="button">PLAY STORY INTRO &nbsp;·&nbsp; CHAPTER 1</button>
             </div>
           </section>
@@ -362,7 +363,13 @@
       </div>
     </div>
 
-    <p class="footer-hint" id="footerHint"></p>
+    <div id="tutorial" class="tutorial hidden" role="status">
+        <b id="tutorialTitle"></b>
+        <span id="tutorialText"></span>
+        <em id="tutorialCount"></em>
+      </div>
+
+      <p class="footer-hint" id="footerHint"></p>
   </main>
 </div>
 

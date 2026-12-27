@@ -74,7 +74,7 @@ global.THREE = THREE;
 
 /* ---------------- load the game ---------------- */
 let src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, gaitShape, gaitOmega, separateFighters, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, Crowd, AdaptivePerf, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
+src += '\n;global.__T = { Game, startMatch, keys, touch, DIFFS, parts, camera, scene, renderer, resizeRenderer, ATTACKS, segSegDist, AI, GAIT, legAtPhase, gaitShape, gaitOmega, separateFighters, Weather, AssetPack, ExternalRig, CLIP_MAP, makeBladeTrail, pickDifficulty, pickMode, Tutorial, comboRank, FOCUS, applyQuality, setArena, Settings, QUALITY, ARENAS, applySettings, Sound, StoryIntro, STORY_SUBS, Physics, PHYS_LAYERS, PHYS_MATS, Breakables, Projectiles, Crowd, AdaptivePerf, emberInfo: () => ({ count: emberGeo.attributes.position.count, cap: emberCap }),\n  queues: () => ({ dashQueued, dodgeQueued, pendingAttack, dashQueueT, dodgeQueueT }), exitToHome, MobileGate, Game_PLAYER_REF: null };';
 eval(src);
 const T = global.__T;
 
@@ -2052,4 +2052,42 @@ console.log(fails.length ? '\nFAILURES: ' + fails.join(' | ') : '\nALL SMOKE TES
   T.Game.player.x = 0; T.Game.enemy.x = 0.6;
   assert.strictEqual(press('f'), 'pommel');
   console.log('PASS  simple and classic layouts map the kick button correctly');
+}
+
+/* beginner tutorial: play all five steps with real keys */
+{
+  const T = global.__T, assert = require('assert');
+  const key = k => { global.__key('keydown', k); frame(1); global.__key('keyup', k); };
+  T.Settings.controls = 'simple';
+  T.exitToHome();
+  document.getElementById('btnTutorial').click();
+  const Tut = T.Tutorial, G = T.Game;
+  const id = () => Tut.step() && Tut.step().id;
+  assert.strictEqual(id(), 'move', 'tutorial did not start');
+  for (let i = 0; i < 400 && G.mode !== 'fight'; i++) frame(1);
+  const until = (name, fn) => {
+    assert.strictEqual(id(), name);
+    for (let i = 0; i < 3000 && id() === name; i++) { fn(); frame(1); }
+    assert.notStrictEqual(id(), name, 'tutorial stuck on ' + name);
+    console.log('  tutorial step passed: ' + name);
+  };
+  const close = () => { G.player.x = G.enemy.x - 0.95; };
+  global.__key('keydown', 'd'); until('move', () => {}); global.__key('keyup', 'd');
+  let n = 0;
+  until('attack', () => { close(); if (++n % 45 === 0) key('j'); });
+  global.__key('keydown', 'k'); until('block', close); global.__key('keyup', 'k');
+  let held = false;
+  until('parry', () => {
+    close();
+    const e = G.enemy, swing = e.state === 'attack' && e.stateT > 0.42;
+    if (swing && !held) { global.__key('keydown', 'k'); held = true; }
+    if (e.state !== 'attack' && held) { global.__key('keyup', 'k'); held = false; }
+  });
+  global.__key('keyup', 'k');
+  until('heavy', () => { close(); if (++n % 80 === 0) key('u'); });
+  assert.strictEqual(Tut.step(), null);
+  T.exitToHome();
+  assert.strictEqual(Tut.active, false);
+  assert.strictEqual(G.training, false);
+  console.log('PASS  the beginner tutorial can be completed and leaves practice mode on exit');
 }
