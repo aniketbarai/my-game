@@ -112,10 +112,10 @@ Verified with `node tools/sim.js` (5 simulated duels per difficulty, scripted op
 
 ## Sound
 
-All synthesised at runtime with WebAudio — no audio files, nothing to license: per-move
-sword swings, steel clashes, parry ring, guard break, blood hits, footsteps, armour rustle,
-landings, wind ambience with a slow LFO, a sparse taiko + koto bed, and victory/defeat
-stingers. Master / music / effects volumes are adjustable and persisted.
+All synthesised at runtime with WebAudio, with no audio files to license. Sword swings that rise and fall, steel
+clashes and parry rings, body hits, footsteps by surface, sheathing, a crowd that claps and roars, birds by day,
+crickets at night, wind and rain. A repeating taiko and koto melody speeds up when either fighter is below 35 HP.
+Effects share a light courtyard echo, and everything runs through a compressor. Volumes are adjustable and saved.
 
 ## Features
 
