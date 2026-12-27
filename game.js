@@ -14,6 +14,81 @@ const store = {
   set(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
 };
 
+/* ---- Boot loader ----
+   Progress reflects real startup milestones (script parsed, world built,
+   physics ready, first frames rendered) with eased motion toward each target,
+   never a fake timer. Compositor-only CSS animation, so it stays smooth even
+   while the main thread is busy parsing the bundle. */
+const Loader = {
+  el: null, fill: null, pct: null, tipEl: null,
+  value: 0, target: 0.06, raf: 0, tipTimer: 0, tipI: 0, startedAt: 0, phase: 'loading', lastTick: 0,
+  tips: [
+    'Tap the block button as the blade lands to parry — a last-instant parry is a counter.',
+    'Empty stamina means you cannot block.',
+    'Double-tap A / D to dash straight through a cut.',
+    'The ronin reads your habits. Never cut the same way three times.',
+    'Duels won unlock the Blackened steel, Wandering ronin and more.',
+    'A low sweep beats a jumper. A high cut beats a croucher.'
+  ],
+  init() {
+    this.el = document.getElementById('loader');
+    if (!this.el) return;
+    this.fill = document.getElementById('loaderFill');
+    this.pct = document.getElementById('loaderPct');
+    this.tipEl = document.getElementById('loaderTip');
+    this.startedAt = performance.now();
+    this.setTarget(0.18);
+    let ti = 0;
+    this.tipTimer = setInterval(() => {
+      if (!this.tipEl) return;
+      ti = (ti + 1) % this.tips.length;
+      const el = this.tipEl;
+      el.classList.add('loader-tip-out');
+      setTimeout(() => { el.textContent = Loader.tips[ti]; el.classList.remove('loader-tip-out'); }, 230);
+    }, 3400);
+    this.lastTick = performance.now();
+    const tick = () => {
+      // time-based easing: convergence speed must not depend on the frame rate
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - this.lastTick) / 1000);
+      this.lastTick = now;
+      const prev = this.value;
+      this.value += (this.target - this.value) * (1 - Math.exp(-dt * 6));
+      if (Math.abs(this.target - this.value) < 0.002) this.value = this.target;
+      if (prev !== this.value) {
+        if (this.fill) this.fill.style.transform = 'scaleX(' + this.value.toFixed(4) + ')';
+        if (this.pct) this.pct.textContent = Math.round(this.value * 100) + '%';
+      }
+      if (this.phase === 'finishing' && this.value >= 0.985) { this.finish(); return; }
+      this.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  },
+  setTarget(v) { this.target = Math.max(this.target, Math.min(1, v)); },
+  /* ease to 100%, brief beat so the player sees it complete, then fade */
+  hide() {
+    if (this.phase !== 'loading') return;
+    this.phase = 'finishing';
+    this.setTarget(1);
+    clearInterval(this.tipTimer);
+  },
+  finish() {
+    if (this.phase === 'done') return;
+    this.phase = 'done';
+    this.value = 1; cancelAnimationFrame(this.raf); clearInterval(this.tipTimer);
+    if (this.fill) this.fill.style.transform = 'scaleX(1)';
+    if (this.pct) this.pct.textContent = '100%';
+    if (!this.el) return;
+    // avoid a jarring flash on very fast loads, never hold a slow one
+    const wait = Math.max(0, 600 - (performance.now() - this.startedAt));
+    setTimeout(() => {
+      this.el.classList.add('loader-done');
+      setTimeout(() => { if (this.el) this.el.classList.add('hidden'); }, 620);
+    }, wait);
+  }
+};
+Loader.init();
+
 /* ================= Unlockables =================
    Nothing extra to lose: unlocks are worked out from the career record and the
    best survival run, so wins earned before this update already count. Kept in
@@ -4866,6 +4941,7 @@ if (webglOK) {
   linearizeColors(scene);
   resizeRenderer();
 }
+Loader.setTarget(0.52);   // world, rigs and environment are built
 
 /* ================= Beginner tutorial =================
    Runs on the practice dummy: move, attack, block, parry, heavy. The dummy only
@@ -6780,6 +6856,7 @@ function separateFighters(a, b) {
 }
 function loop(now) {
   requestAnimationFrame(loop);
+  if (framesRendered >= 3 && Loader.phase === 'loading') Loader.hide();   // a few real frames, then reveal the dojo
   if (MobileGate.up) return;          // phones/tablets: no rendering at all
   if (!webglOK) return;
   let dt = Math.min(0.033, Math.max(0, (now - last) / 1000)); last = now; // never negative/huge
@@ -7049,9 +7126,10 @@ const Lens = {
 let framesRendered = 0;
 function boot() {
   try { resizeRenderer(); } catch (e) { console.warn('resize failed', e); }
-  if (!webglOK) return;
+  if (!webglOK || MobileGate.up) { Loader.finish(); return; }
+  Loader.setTarget(0.68);   // entering the render loop
   try { frameCamera(); } catch (e) {}
-  RapierWorld.init();
+  try { RapierWorld.init().then(() => Loader.setTarget(0.82)); } catch (e) { Loader.setTarget(0.82); }
   requestAnimationFrame(loop);
 }
 // Keep the canvas correctly sized inside iframes / on mobile URL-bar changes
@@ -7060,6 +7138,7 @@ if (window.ResizeObserver) {
 }
 window.addEventListener('error', (ev) => {
   if (framesRendered > 0) return; // game is running fine, don't cover it
+  if (typeof Loader !== 'undefined') Loader.finish();   // let the error card be seen
   const box = document.getElementById('webglError');
   if (box) {
     box.classList.remove('hidden');
@@ -7072,6 +7151,7 @@ else boot();
 // Watchdog: if nothing rendered shortly after load, say so instead of showing an empty arena
 setTimeout(() => {
   if (framesRendered > 0 || !webglOK) return;
+  if (typeof Loader !== 'undefined') Loader.finish();   // let the watchdog card be seen
   const box = document.getElementById('webglError');
   if (box) {
     box.classList.remove('hidden');

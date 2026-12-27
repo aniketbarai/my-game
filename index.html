@@ -25,8 +25,107 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css" />
+<style>
+/* ---- Boot loader: self-contained so first paint never waits on the stylesheet ---- */
+#loader{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;overflow:hidden;
+  background:radial-gradient(1100px 620px at 50% -12%,#131b36 0%,rgba(19,27,54,0) 60%),radial-gradient(900px 520px at 50% 118%,#160f1e 0%,rgba(22,15,30,0) 55%),linear-gradient(#04060d 0%,#080d1d 52%,#04060d 100%);
+  transition:opacity .55s ease;}
+.loader-sun{position:absolute;left:50%;bottom:9vh;width:min(46vh,400px);aspect-ratio:1;transform:translateX(-50%);border-radius:50%;
+  background:radial-gradient(circle,#df5148 0%,#b8402f 42%,rgba(184,64,47,0) 71%);filter:blur(1px);opacity:.85;animation:loaderSun 7s ease-in-out infinite;}
+@keyframes loaderSun{0%,100%{opacity:.7}50%{opacity:.95}}
+.loader-torii{position:absolute;left:50%;bottom:-2vh;width:min(680px,98vw);transform:translateX(-50%);opacity:.92;}
+.loader-petal{position:absolute;top:-8%;width:13px;height:16px;border-radius:62% 38% 55% 45%/58% 45% 55% 42%;
+  background:radial-gradient(circle at 36% 30%,#ffd9e3,#f5a3b8 58%,#e2839d);opacity:.85;animation:petalFall 9s linear infinite;}
+.loader-petal.p1{left:12%;animation-delay:-1.2s;animation-duration:10.5s}
+.loader-petal.p2{left:24%;animation-delay:-6.4s;animation-duration:12s;transform:scale(.8)}
+.loader-petal.p3{left:41%;animation-delay:-3.1s;animation-duration:8.6s}
+.loader-petal.p4{left:58%;animation-delay:-8.2s;animation-duration:11.4s;transform:scale(1.15)}
+.loader-petal.p5{left:73%;animation-delay:-4.7s;animation-duration:9.4s}
+.loader-petal.p6{left:87%;animation-delay:-2.3s;animation-duration:13s;transform:scale(.7)}
+@keyframes petalFall{
+  0%{transform:translate3d(0,-6vh,0) rotate(0deg)}
+  25%{transform:translate3d(4.5vw,28vh,0) rotate(150deg)}
+  50%{transform:translate3d(-3.5vw,54vh,0) rotate(255deg)}
+  75%{transform:translate3d(3.5vw,80vh,0) rotate(345deg)}
+  100%{transform:translate3d(-2.5vw,112vh,0) rotate(440deg)}}
+.loader-inner{position:relative;z-index:2;text-align:center;padding:0 18px;max-width:560px;}
+.loader-crest{width:118px;height:auto;filter:drop-shadow(0 0 26px rgba(223,81,72,.4));animation:crestBreath 3.6s ease-in-out infinite;}
+@keyframes crestBreath{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.045);opacity:1}}
+.loader-title{font-family:'Orbitron',sans-serif;font-weight:900;font-size:clamp(30px,5.4vw,46px);letter-spacing:.07em;margin:10px 0 2px;color:#f4f6fb;text-shadow:0 0 30px rgba(34,211,238,.25),0 3px 0 rgba(0,0,0,.5);}
+.loader-title em{font-style:normal;color:#f0503f;text-shadow:0 0 26px rgba(240,80,63,.6),0 3px 0 rgba(0,0,0,.5);}
+.loader-rule{display:block;width:150px;height:2px;margin:8px auto 6px;background:linear-gradient(90deg,transparent,#caa64b 20%,#f4e3a1 50%,#caa64b 80%,transparent);}
+.loader-tag{font-family:'Rajdhani',sans-serif;color:#9ca3af;letter-spacing:.24em;font-size:11px;text-transform:uppercase;margin:0 0 22px;}
+
+.loader-katana{display:flex;align-items:center;width:min(430px,78vw);margin:0 auto 12px;}
+.katana-grip{flex:0 0 84px;height:15px;border-radius:8px;border:1px solid #12100f;
+  background:repeating-linear-gradient(48deg,#40302b 0 6px,#241a17 6px 12px);box-shadow:inset 0 -3px 5px rgba(0,0,0,.55),inset 0 2px 3px rgba(255,255,255,.09);}
+.katana-tsuba{flex:0 0 9px;height:27px;border-radius:5px;background:linear-gradient(180deg,#e9d488,#a8842f 60%,#6f5a1c);box-shadow:0 0 9px rgba(215,169,58,.5);}
+.katana-sheath{flex:1;height:9px;display:flex;align-items:center;overflow:hidden;}
+.katana-blade{width:100%;height:6px;border-radius:0 8px 8px 0;transform-origin:0 50%;
+  background:linear-gradient(180deg,#f7fafd 0%,#cdd6e0 28%,#8793a3 50%,#e6edf4 76%,#ffffff 100%);
+  box-shadow:0 0 16px rgba(180,215,255,.55);animation:bladeDraw 3.1s cubic-bezier(.65,0,.25,1) infinite;}
+@keyframes bladeDraw{
+  0%{transform:scaleX(0);opacity:.35}
+  12%{opacity:1}
+  38%{transform:scaleX(1)}
+  64%{transform:scaleX(1)}
+  78%,100%{transform:scaleX(0);opacity:.4}}
+
+.loader-bar{width:min(430px,78vw);height:3px;margin:0 auto;background:rgba(255,255,255,.12);border-radius:2px;overflow:hidden;}
+.loader-fill{height:100%;width:100%;transform-origin:0 50%;transform:scaleX(0);
+  background:linear-gradient(90deg,#06b6d4,#22d3ee 62%,#a5f3fc);box-shadow:0 0 14px rgba(34,211,238,.55);will-change:transform;}
+.loader-meta{display:flex;justify-content:space-between;align-items:baseline;width:min(430px,78vw);margin:8px auto 0;gap:14px;}
+.loader-tip{font-family:'Rajdhani',sans-serif;font-style:italic;font-size:13px;color:#8b93a7;text-align:left;transition:opacity .22s ease,transform .22s ease;min-height:18px;}
+.loader-tip-out{opacity:0;transform:translateY(5px);}
+.loader-pct{font-family:'Orbitron',sans-serif;font-size:12px;font-weight:700;color:#22d3ee;letter-spacing:.1em;flex:0 0 auto;}
+.loader-credit{position:absolute;bottom:12px;left:0;right:0;z-index:2;text-align:center;font-family:'Rajdhani',sans-serif;font-size:11px;letter-spacing:.18em;color:#565e73;margin:0;text-transform:uppercase;}
+.loader-credit b{color:#8b93a7;font-weight:600;}
+#loader.loader-done{opacity:0;pointer-events:none;}
+#loader.hidden{display:none !important;}
+@media (prefers-reduced-motion:reduce){
+  .loader-sun,.loader-petal,.loader-crest,.katana-blade{animation:none !important;}
+  .katana-blade{transform:scaleX(1);opacity:1;}}
+</style>
 </head>
 <body>
+
+  <!-- Boot loader: shown from first paint, faded out once the first frames are rendered -->
+  <div id="loader" role="status" aria-label="Loading The Last War">
+    <div class="loader-sun" aria-hidden="true"></div>
+    <svg class="loader-torii" viewBox="0 0 640 402" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+      <g fill="#04060f">
+        <path d="M18 118 Q320 46 622 118 L622 158 Q320 88 18 158 Z"/>
+        <rect x="46" y="150" width="548" height="22" rx="3"/>
+        <rect x="296" y="172" width="48" height="34"/>
+        <rect x="74" y="206" width="492" height="16"/>
+        <rect x="128" y="222" width="56" height="150"/>
+        <rect x="456" y="222" width="56" height="150"/>
+        <rect x="106" y="372" width="100" height="16"/>
+        <rect x="434" y="372" width="100" height="16"/>
+      </g>
+    </svg>
+    <span class="loader-petal p1" aria-hidden="true"></span>
+    <span class="loader-petal p2" aria-hidden="true"></span>
+    <span class="loader-petal p3" aria-hidden="true"></span>
+    <span class="loader-petal p4" aria-hidden="true"></span>
+    <span class="loader-petal p5" aria-hidden="true"></span>
+    <span class="loader-petal p6" aria-hidden="true"></span>
+    <div class="loader-inner">
+      <img class="loader-crest" src="assets/branding/hero-logo.png" alt="" width="512" height="512" fetchpriority="high" />
+      <h1 class="loader-title">THE LAST <em>WAR</em></h1>
+      <span class="loader-rule" aria-hidden="true"></span>
+      <p class="loader-tag">One blade · One last stand</p>
+      <div class="loader-katana" aria-hidden="true">
+        <div class="katana-grip"></div>
+        <div class="katana-tsuba"></div>
+        <div class="katana-sheath"><div class="katana-blade"></div></div>
+      </div>
+      <div class="loader-bar"><div class="loader-fill" id="loaderFill"></div></div>
+      <div class="loader-meta"><span class="loader-tip" id="loaderTip">Drawing the katana…</span><span class="loader-pct" id="loaderPct">0%</span></div>
+    </div>
+    <p class="loader-credit">Designed &amp; built by <b>Aniket Barai</b></p>
+  </div>
+
 <div id="app">
 
   <!-- Desktop-only gate: phones and tablets get this card instead of the game -->
